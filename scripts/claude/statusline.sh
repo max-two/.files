@@ -53,10 +53,26 @@ GIT_ICON=$(printf '\356\234\245')     # nf-dev-git-branch  U+E725
 TOKEN_ICON=$(printf '\357\224\236')   # nf-fa-coins        U+F51E
 
 # --- Cache helper ---
+# A file's mtime in epoch seconds. GNU stat (Linux) takes -c %Y, BSD stat
+# (macOS) -f %m. Detected once rather than tried in turn: GNU stat accepts -f
+# too, as "file system status", and prints a block of filesystem fields
+# instead of a timestamp.
+if stat -c %Y / >/dev/null 2>&1; then
+    file_mtime() { stat -c %Y "$1" 2>/dev/null; }
+else
+    file_mtime() { stat -f %m "$1" 2>/dev/null; }
+fi
+
+# Stale when the file is missing, its mtime is unreadable, or it is older than
+# CACHE_TTL seconds.
 cache_is_stale() {
-    local file="$1"
-    [ ! -f "$file" ] || \
-    [ $(($(date +%s) - $(stat -f %m "$file" 2>/dev/null || stat -c %Y "$file" 2>/dev/null || echo 0))) -gt "$CACHE_TTL" ]
+    local file="$1" mtime
+    [ -f "$file" ] || return 0
+    mtime=$(file_mtime "$file")
+    case "$mtime" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    [ $(($(date +%s) - mtime)) -gt "$CACHE_TTL" ]
 }
 
 CACHE_KEY=$(echo "$PROJECT_DIR" | sed 's/[^a-zA-Z0-9]/_/g')
