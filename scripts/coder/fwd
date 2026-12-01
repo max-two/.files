@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# fwd — forward ports from this Coder box to the Mac in one command.
+#
+#   fwd <port>[:<local-port>] ...   forward box ports; prints http://localhost:<local-port> per port
+#   fwd list                        show the forwards the Mac is running
+#   fwd stop <port>|all             stop the forward on that Mac port, or all of them
+#   fwd --help
+#
+# A launchd agent on the Mac (fwd-listener, in this directory) listens on the Mac's
+# 127.0.0.1:47321. The Mac's ~/.ssh/config carries that port into the box as an SSH
+# remote forward (`RemoteForward 127.0.0.1:47321 127.0.0.1:47321` on the `Host *.coder`
+# block), so connecting to 127.0.0.1:47321 here reaches the listener there. This script
+# sends one request line and prints the answer; the listener runs
+# `coder port-forward <workspace> --tcp <local>:<remote>` on the Mac. Details: README.md.
+#
+# Protocol: one newline-terminated request, `fwd <workspace> <remote>[:<local>] ...`,
+# `list`, or `stop <port>|all`. The answer is text lines, the last one `ok` or
+# `err <reason>`.
+#
+# Workspace: $CODER_WORKSPACE_NAME (set on every Coder box); FWD_WORKSPACE overrides it.
+# Listener port: FWD_PORT (default 47321). FWD_TIMEOUT: seconds to wait for the answer.
+# Uses bash's /dev/tcp and builtins only, so nothing has to be installed and PATH does
+# not matter. bash 3.2 compatible (macOS /bin/bash), so it also works on the Mac against
+# the listener directly, with FWD_WORKSPACE set.
+set -uo pipefail
+
+listen_host="127.0.0.1"
+listen_port="${FWD_PORT:-47321}"
+workspace="${FWD_WORKSPACE:-${CODER_WORKSPACE_NAME:-}}"
+timeout="${FWD_TIMEOUT:-15}"
+
+usage() {
+  cat <<USAGE
+usage: fwd <port>[:<local-port>] ...   forward box ports to the Mac
+       fwd list                        show the forwards the Mac is running
+       fwd stop <port>|all             stop the forward on that Mac port, or all of them
+
+<port> is the port a server listens on in this box; <local-port> is the port it gets on the
+Mac (default: the same number). Ports are 1024 to 65535. On success one http://localhost:<port>
+link per forward is printed. A forward already on that Mac port is replaced.
+
+  fwd 6006                 Storybook: http://localhost:6006 on the Mac
+  fwd 3000 6006:7006       a dev server on 3000, Storybook on the Mac's 7006 because 6006 is taken
+
+Workspace: \$CODER_WORKSPACE_NAME (${workspace:-unset}), override with FWD_WORKSPACE.
+Listener: ${listen_host}:${listen_port} (FWD_PORT). Install and troubleshooting: ~/scripts/coder/README.md
+USAGE
+}
+
+die() {
+  printf 'fwd: %s\n' "$1" >&2
+  exit 2
+}
+
+# Digits only, no leading zero, 1024-65535. The length check keeps the numeric test from
+# overflowing on absurd input.
+valid_port() {
+  case "$1" in
+    '' | *[!0-9]* | 0*) return 1 ;;
+  esac
+  [ "${#1}" -le 5 ] || return 1
+  [ "$1" -ge 1024 ] && [ "$1" -le 65535 ]
+}
+
+# Why the Mac did not answer, in plain words, then the two things to check.
+unreachable() {
+  case "$1" in
+    refused)
+      printf 'fwd: nothing is listening on %s:%s in this box.\n' "$listen_host" "$listen_port"
+      printf 'The request travels to the Mac through an SSH remote forward, and this box has none open.\n'
+      ;;
+    closed)
+      printf 'fwd: connected to %s:%s, but the Mac did not answer.\n' "$listen_host" "$listen_port"
+      printf 'The SSH remote forward is open, but on the Mac nothing accepted the connection.\n'
+      ;;
+    timeout)
+      printf 'fwd: connected to %s:%s, but no answer came within %s s.\n' "$listen_host" "$listen_port" "$timeout"
+      ;;
+  esac
+  cat <<CHECKS
+Check on the Mac:
+  1. The listener is running:
+       launchctl print gui/\$(id -u)/dev.max.fwd-listener
+     Install or restart it as described in ~/scripts/coder/README.md.
+  2. ~/.ssh/config has this line in the \`Host *.coder\` block, and the Herdr connection to this
+     box was opened (or reopened) after the line was added:
+       RemoteForward 127.0.0.1:47321 127.0.0.1:47321
+CHECKS
+}
+
+# Send one request line and collect the answer into reply_lines. Returns 0 on `ok`, 1 on
+# `err` (the reason is in reply_err), 2 when the Mac could not be reached (already explained
+# on stderr).
+reply_lines=()
+reply_err=""
+talk() {
+  local req="$1" line rc
+  reply_lines=()
+  reply_err=""
+  # A closed peer must not kill the script with SIGPIPE; the write's exit status says enough.
+  trap '' PIPE
+  if ! { exec 3<>"/dev/tcp/$listen_host/$listen_port"; } 2>/dev/null; then
+    unreachable refused >&2
+    return 2
+  fi
+  if ! printf '%s\n' "$req" >&3 2>/dev/null; then
+    exec 3>&- 3<&-
+    unreachable closed >&2
+    return 2
+  fi
+  while :; do
+    # A peer that resets the connection makes read complain on stderr; the status says enough.
+    IFS= read -r -t "$timeout" line <&3 2>/dev/null
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+      exec 3>&- 3<&-
+      if [ "$rc" -gt 128 ]; then
+        unreachable timeout >&2
+      else
+        unreachable closed >&2
+      fi
+      return 2
+    fi
+    case "$line" in
+      ok)
+        exec 3>&- 3<&-
+        return 0
+        ;;
+      "err "*)
+        exec 3>&- 3<&-
+        reply_err="${line#err }"
+        return 1
+        ;;
+      *) reply_lines+=("$line") ;;
+    esac
+  done
+}
+
+# Each answer line is `<word> <local> <workspace> <remote> [pid <pid>] [since <time>]`.
+# Unknown words are printed as they came, so a newer listener still reads sensibly.
+print_fwd_reply() {
+  local line word local_port ws remote _pid pid
+  for line in "${reply_lines[@]+"${reply_lines[@]}"}"; do
+    read -r word local_port ws remote _pid pid <<<"$line"
+    case "$word" in
+      forwarded) printf 'http://localhost:%s  (%s:%s)\n' "$local_port" "$ws" "$remote" ;;
+      replaced)  printf 'http://localhost:%s  (%s:%s, replaced the previous forward on %s)\n' "$local_port" "$ws" "$remote" "$local_port" ;;
+      exited)    printf 'localhost:%s -> %s:%s had exited (pid %s); removed. Its output is ~/.local/state/fwd/%s.log on the Mac.\n' "$local_port" "$ws" "$remote" "$pid" "$local_port" ;;
+      *)         printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
+print_list_reply() {
+  local line word local_port ws remote _pid pid _since since
+  if [ "${#reply_lines[@]}" -eq 0 ]; then
+    printf 'no forwards running\n'
+    return
+  fi
+  for line in "${reply_lines[@]}"; do
+    read -r word local_port ws remote _pid pid _since since <<<"$line"
+    case "$word" in
+      forward) printf 'http://localhost:%s  (%s:%s, pid %s, since %s)\n' "$local_port" "$ws" "$remote" "$pid" "$since" ;;
+      exited)  printf 'localhost:%s -> %s:%s had exited (pid %s); removed. Its output is ~/.local/state/fwd/%s.log on the Mac.\n' "$local_port" "$ws" "$remote" "$pid" "$local_port" ;;
+      *)       printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
+print_stop_reply() {
+  local line word local_port ws remote
+  if [ "${#reply_lines[@]}" -eq 0 ]; then
+    printf 'nothing to stop\n'
+    return
+  fi
+  for line in "${reply_lines[@]}"; do
+    read -r word local_port ws remote _ <<<"$line"
+    case "$word" in
+      stopped) printf 'stopped localhost:%s -> %s:%s\n' "$local_port" "$ws" "$remote" ;;
+      stale)   printf 'localhost:%s -> %s:%s was already gone; removed its record\n' "$local_port" "$ws" "$remote" ;;
+      *)       printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
+# Run one request and print its answer. Exit status: 0 ok, 1 the listener refused, 2 unreachable.
+run() {
+  local kind="$1" req="$2" rc
+  talk "$req"
+  rc=$?
+  case "$kind" in
+    fwd)  print_fwd_reply ;;
+    list) [ "$rc" -eq 0 ] && print_list_reply ;;
+    stop) [ "$rc" -eq 0 ] && print_stop_reply ;;
+  esac
+  if [ "$rc" -eq 1 ]; then
+    printf 'fwd: %s\n' "$reply_err" >&2
+  fi
+  return "$rc"
+}
+
+[ "$#" -gt 0 ] || { usage >&2; exit 2; }
+
+case "$1" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  list)
+    [ "$#" -eq 1 ] || die "list takes no arguments"
+    run list "list"
+    ;;
+  stop)
+    [ "$#" -eq 2 ] || die "usage: fwd stop <port>|all"
+    if [ "$2" != all ]; then
+      valid_port "$2" || die "'$2' is not a port from 1024 to 65535"
+    fi
+    run stop "stop $2"
+    ;;
+  -*)
+    die "unknown option '$1' (try fwd --help)"
+    ;;
+  *)
+    [ -n "$workspace" ] || die "no workspace: CODER_WORKSPACE_NAME is unset here, so set FWD_WORKSPACE"
+    specs=()
+    seen_local=" "
+    for arg in "$@"; do
+      case "$arg" in
+        *:*:*) die "'$arg': use <port> or <port>:<local-port>" ;;
+      esac
+      remote="${arg%%:*}"
+      local_port="${arg#*:}"
+      valid_port "$remote" || die "'$arg': the box port must be a number from 1024 to 65535"
+      valid_port "$local_port" || die "'$arg': the Mac port must be a number from 1024 to 65535"
+      case "$seen_local" in
+        *" $local_port "*) die "Mac port $local_port is given twice" ;;
+      esac
+      seen_local="$seen_local$local_port "
+      specs+=("$remote:$local_port")
+    done
+    run fwd "fwd $workspace ${specs[*]}"
+    ;;
+esac

@@ -1,0 +1,551 @@
+#!/usr/bin/env -S python3 -I
+"""fwd-listener: the Mac end of `fwd` (README.md in this directory).
+
+Runs as a launchd agent (fwd-listener.plist) and listens on the Mac's 127.0.0.1:47321.
+The Mac's ssh config carries that port into each Coder box as an SSH remote forward, so
+`fwd` on a box can connect to 127.0.0.1:47321 there and send one request line:
+
+    fwd <workspace> <remote-port>[:<local-port>] ...
+    list
+    stop <local-port>|all
+
+The answer is text lines, the last one `ok` or `err <reason>`:
+
+    fwd   -> `forwarded <local> <workspace> <remote> pid <pid>` or `replaced ...` per port
+    list  -> `forward <local> <workspace> <remote> pid <pid> since <utc-time>` per forward
+    stop  -> `stopped <local> <workspace> <remote>` per forward
+    any   -> `exited <local> <workspace> <remote> pid <pid>` for a forward found dead,
+             `stale ...` for a record whose pid is no longer a port-forward
+
+For `fwd` it starts `coder port-forward <workspace> --tcp <local>:<remote>` detached, one
+child per Mac port, after stopping a child already on that port. Children are tracked in
+~/.local/state/fwd/<local-port>.json (pid, workspace, ports, start time, argv) and their
+output goes to <local-port>.log next to it. They run in their own session, so a listener
+restart leaves the forwards up; `stop` ends them.
+
+Security: binds to loopback only; accepts exactly the grammar above; the workspace must be
+listed in ~/.config/fwd/workspaces (one per line, # comments) or, when that file is absent,
+equal FWD_WORKSPACE; ports are digits in 1024-65535; nothing is passed to a shell (Popen
+gets an argv list); the only program it starts is `coder`. Every request and action is
+appended to ~/.local/state/fwd/listener.log. One connection is served at a time, with a
+short read timeout.
+
+Environment: FWD_PORT (47321), FWD_CODER_BIN (default: `coder` on PATH), FWD_WORKSPACE,
+FWD_STATE_DIR (~/.local/state/fwd), FWD_WORKSPACES_FILE (~/.config/fwd/workspaces).
+Standard library only, Python 3.8+ (macOS /usr/bin/python3 is 3.9). Run with -I so the
+current directory and PYTHON* variables are ignored.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+
+HOST = "127.0.0.1"
+PORT_MIN = 1024
+PORT_MAX = 65535
+MAX_REQUEST_BYTES = 512
+READ_TIMEOUT_S = 5.0
+ACCEPT_TIMEOUT_S = 5.0  # wakes the loop to reap exited children
+START_GRACE_S = 1.5  # a child that exits within this is reported as a failure
+STOP_GRACE_S = 3.0  # SIGTERM, then SIGKILL after this
+
+# Coder names: letters, digits, hyphens; `owner/workspace` is the CLI's other form. A
+# leading alphanumeric also rules out anything that looks like a flag.
+WORKSPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$")
+PORT_RE = re.compile(r"^[1-9][0-9]{3,4}$")
+
+
+def env_path(name: str, default: str) -> Path:
+    return Path(os.environ.get(name) or default).expanduser()
+
+
+PORT = os.environ.get("FWD_PORT", "47321")
+STATE_DIR = env_path("FWD_STATE_DIR", "~/.local/state/fwd")
+WORKSPACES_FILE = env_path("FWD_WORKSPACES_FILE", "~/.config/fwd/workspaces")
+LOG_FILE = STATE_DIR / "listener.log"
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(message: str) -> None:
+    line = f"{now_utc()} {message}\n"
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(line)
+
+
+class RequestError(Exception):
+    """A request the grammar rejects; the message goes back as `err <reason>`."""
+
+
+# --- workspace allowlist ---------------------------------------------------------------
+
+
+def allowed_workspaces() -> Optional[List[str]]:
+    """Names from the allowlist file, else FWD_WORKSPACE, else None. Read on every
+    request so an edit applies without a restart."""
+    if WORKSPACES_FILE.is_file():
+        names = []
+        for raw in WORKSPACES_FILE.read_text(encoding="utf-8").splitlines():
+            name = raw.strip()
+            if name and not name.startswith("#"):
+                names.append(name)
+        return names
+    single = os.environ.get("FWD_WORKSPACE", "").strip()
+    return [single] if single else None
+
+
+def check_workspace(name: str) -> str:
+    if not WORKSPACE_RE.match(name):
+        raise RequestError(f"bad workspace name {name!r}")
+    allowed = allowed_workspaces()
+    if allowed is None:
+        raise RequestError(
+            f"no workspace allowlist: create {WORKSPACES_FILE} (one name per line) "
+            "or set FWD_WORKSPACE for the listener"
+        )
+    if name not in allowed:
+        raise RequestError(f"workspace {name!r} is not in {WORKSPACES_FILE}")
+    return name
+
+
+def check_port(text: str, what: str) -> int:
+    if not PORT_RE.match(text):
+        raise RequestError(f"bad {what} port {text!r}: digits, {PORT_MIN}-{PORT_MAX}")
+    port = int(text)
+    if not PORT_MIN <= port <= PORT_MAX:
+        raise RequestError(f"bad {what} port {text!r}: must be {PORT_MIN}-{PORT_MAX}")
+    return port
+
+
+# --- coder binary --------------------------------------------------------------------
+
+
+def coder_bin() -> str:
+    override = os.environ.get("FWD_CODER_BIN")
+    if override:
+        if not os.access(override, os.X_OK):
+            raise RequestError(f"FWD_CODER_BIN {override!r} is not executable")
+        return override
+    found = shutil.which("coder")
+    if not found:
+        raise RequestError("coder not found on the listener's PATH (set FWD_CODER_BIN)")
+    return found
+
+
+# --- forward records -------------------------------------------------------------------
+
+
+class Forward:
+    def __init__(self, local: int, workspace: str, remote: int, pid: int, started: str, argv: List[str]):
+        self.local = local
+        self.workspace = workspace
+        self.remote = remote
+        self.pid = pid
+        self.started = started
+        self.argv = argv
+
+    @property
+    def path(self) -> Path:
+        return record_path(self.local)
+
+    def save(self) -> None:
+        data = {
+            "pid": self.pid,
+            "workspace": self.workspace,
+            "remote_port": self.remote,
+            "local_port": self.local,
+            "started": self.started,
+            "argv": self.argv,
+        }
+        self.path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    def forget(self) -> None:
+        try:
+            self.path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def describe(self) -> str:
+        return f"{self.local} {self.workspace} {self.remote}"
+
+
+def record_path(local: int) -> Path:
+    return STATE_DIR / f"{local}.json"
+
+
+def log_path(local: int) -> Path:
+    return STATE_DIR / f"{local}.log"
+
+
+def load_forward(local: int) -> Optional[Forward]:
+    path = record_path(local)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return Forward(
+            int(data["local_port"]),
+            str(data["workspace"]),
+            int(data["remote_port"]),
+            int(data["pid"]),
+            str(data.get("started", "")),
+            list(data.get("argv", [])),
+        )
+    except (ValueError, KeyError, TypeError) as exc:
+        log(f"record {path} is unreadable ({exc}); removing it")
+        path.unlink()
+        return None
+
+
+def all_forwards() -> List[Forward]:
+    result = []
+    for path in sorted(STATE_DIR.glob("*.json")):
+        if path.stem.isdigit():
+            fw = load_forward(int(path.stem))
+            if fw is not None:
+                result.append(fw)
+    return sorted(result, key=lambda fw: fw.local)
+
+
+# --- processes -------------------------------------------------------------------------
+
+children: Dict[int, subprocess.Popen] = {}  # Mac port -> child this process started
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def pid_is_port_forward(pid: int) -> bool:
+    """Guard against pid reuse before signalling a pid taken from a record: the process
+    must still be a `coder port-forward`. ps works the same on macOS and Linux."""
+    try:
+        out = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(pid)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "port-forward" in out
+
+
+def reap() -> None:
+    """Collect children that exited so they do not linger as zombies. Their record stays
+    until `list` or `fwd` reports the exit."""
+    for local, proc in list(children.items()):
+        if proc.poll() is not None:
+            log(f"child for port {local} (pid {proc.pid}) exited with status {proc.returncode}")
+            del children[local]
+
+
+def tail_of(path: Path, offset: int, lines: int = 3) -> str:
+    """The last few non-empty lines a child wrote after `offset`, for an error message."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    last = [ln.strip() for ln in text.splitlines() if ln.strip()][-lines:]
+    return " | ".join(last)
+
+
+def stop_forward(fw: Forward) -> str:
+    """Terminate one forward and drop its record. Returns the answer line."""
+    proc = children.pop(fw.local, None)
+    if proc is not None and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(STOP_GRACE_S)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(STOP_GRACE_S)
+        fw.forget()
+        log(f"stopped pid {fw.pid}: {fw.describe()}")
+        return f"stopped {fw.describe()}"
+
+    if proc is None and pid_alive(fw.pid) and pid_is_port_forward(fw.pid):
+        os.kill(fw.pid, signal.SIGTERM)
+        deadline = time.monotonic() + STOP_GRACE_S
+        while pid_alive(fw.pid) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if pid_alive(fw.pid):
+            os.kill(fw.pid, signal.SIGKILL)
+        fw.forget()
+        log(f"stopped pid {fw.pid} (from an earlier listener run): {fw.describe()}")
+        return f"stopped {fw.describe()}"
+
+    fw.forget()
+    log(f"record for port {fw.local} pointed at pid {fw.pid}, no longer a port-forward; removed")
+    return f"stale {fw.describe()}"
+
+
+def prune_dead(lines: List[str], only_local: Optional[int] = None) -> None:
+    """Report and drop records whose process is gone, into `lines`."""
+    for fw in all_forwards():
+        if only_local is not None and fw.local != only_local:
+            continue
+        if fw.local in children and children[fw.local].poll() is None:
+            continue
+        if fw.local in children:
+            children.pop(fw.local)
+        if pid_alive(fw.pid) and pid_is_port_forward(fw.pid):
+            continue
+        fw.forget()
+        log(f"forward {fw.describe()} (pid {fw.pid}) is gone; removed its record")
+        lines.append(f"exited {fw.describe()} pid {fw.pid}")
+
+
+def start_forward(workspace: str, remote: int, local: int, lines: List[str]) -> None:
+    coder = coder_bin()
+    existing = load_forward(local)
+    replaced = False
+    if existing is not None:
+        before = len(lines)
+        prune_dead(lines, only_local=local)
+        if len(lines) == before:
+            stop_forward(existing)
+            replaced = True
+
+    argv = [coder, "port-forward", workspace, "--tcp", f"{local}:{remote}"]
+    started = now_utc()
+    out_path = log_path(local)
+    with open(out_path, "ab") as out:
+        out.write(f"---- {started} {' '.join(argv)}\n".encode())
+        out.flush()
+        output_from = out.tell()
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            close_fds=True,
+        )
+    log(f"started pid {proc.pid}: {argv}")
+
+    deadline = time.monotonic() + START_GRACE_S
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            break
+        time.sleep(0.1)
+    if proc.poll() is not None:
+        detail = tail_of(out_path, output_from)
+        log(f"pid {proc.pid} exited at once with status {proc.returncode}: {detail}")
+        raise RequestError(
+            f"coder port-forward for {local}:{remote} exited with status {proc.returncode}"
+            + (f": {detail}" if detail else "")
+            + f" (full output: {out_path})"
+        )
+
+    children[local] = proc
+    fw = Forward(local, workspace, remote, proc.pid, started, argv)
+    fw.save()
+    word = "replaced" if replaced else "forwarded"
+    lines.append(f"{word} {fw.describe()} pid {proc.pid}")
+
+
+# --- requests --------------------------------------------------------------------------
+
+
+def handle_fwd(args: List[str], lines: List[str]) -> None:
+    if len(args) < 2:
+        raise RequestError("usage: fwd <workspace> <remote>[:<local>] ...")
+    workspace = check_workspace(args[0])
+    specs = []
+    seen = set()
+    for spec in args[1:]:
+        parts = spec.split(":")
+        if len(parts) == 1:
+            remote = local = check_port(parts[0], "remote")
+        elif len(parts) == 2:
+            remote = check_port(parts[0], "remote")
+            local = check_port(parts[1], "local")
+        else:
+            raise RequestError(f"bad port spec {spec!r}: use <remote> or <remote>:<local>")
+        if local in seen:
+            raise RequestError(f"local port {local} is given twice")
+        seen.add(local)
+        specs.append((remote, local))
+    for remote, local in specs:
+        start_forward(workspace, remote, local, lines)
+
+
+def handle_list(args: List[str], lines: List[str]) -> None:
+    if args:
+        raise RequestError("list takes no arguments")
+    prune_dead(lines)
+    for fw in all_forwards():
+        lines.append(f"forward {fw.describe()} pid {fw.pid} since {fw.started}")
+
+
+def handle_stop(args: List[str], lines: List[str]) -> None:
+    if len(args) != 1:
+        raise RequestError("usage: stop <local-port>|all")
+    if args[0] == "all":
+        for fw in all_forwards():
+            lines.append(stop_forward(fw))
+        return
+    local = check_port(args[0], "local")
+    fw = load_forward(local)
+    if fw is None:
+        raise RequestError(f"no forward on port {local}")
+    lines.append(stop_forward(fw))
+
+
+HANDLERS = {"fwd": handle_fwd, "list": handle_list, "stop": handle_stop}
+
+
+def handle(request: str) -> List[str]:
+    """Answer lines for one request; the last is `ok` or `err <reason>`."""
+    lines: List[str] = []
+    try:
+        tokens = request.split(" ")
+        if not tokens or "" in tokens:
+            raise RequestError("malformed request: single spaces between words, nothing else")
+        handler = HANDLERS.get(tokens[0])
+        if handler is None:
+            raise RequestError(f"unknown request {tokens[0]!r}: fwd, list, or stop")
+        handler(tokens[1:], lines)
+        lines.append("ok")
+    except RequestError as exc:
+        lines.append(f"err {exc}")
+    except Exception as exc:  # noqa: BLE001 - the box must get an answer, and the log the detail
+        log(f"internal error on {request!r}: {exc!r}")
+        lines.append(f"err internal error: {exc.__class__.__name__} (see {LOG_FILE})")
+    return lines
+
+
+def read_request(conn: socket.socket) -> str:
+    """One line, ASCII, newline-terminated (or ended by the peer closing), bounded."""
+    conn.settimeout(READ_TIMEOUT_S)
+    buf = b""
+    while b"\n" not in buf:
+        chunk = conn.recv(256)
+        if not chunk:
+            break
+        buf += chunk
+        if len(buf) > MAX_REQUEST_BYTES:
+            raise RequestError(f"request longer than {MAX_REQUEST_BYTES} bytes")
+    line = buf.split(b"\n", 1)[0]
+    if line.endswith(b"\r"):
+        line = line[:-1]
+    try:
+        text = line.decode("ascii")
+    except UnicodeDecodeError:
+        raise RequestError("request is not ASCII") from None
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        raise RequestError("control characters in request")
+    if not text:
+        raise RequestError("empty request")
+    return text
+
+
+def serve_one(conn: socket.socket, peer: str) -> None:
+    request = None
+    try:
+        request = read_request(conn)
+        lines = handle(request)
+    except RequestError as exc:
+        lines = [f"err {exc}"]
+    except socket.timeout:
+        lines = ["err no request line received"]
+    log(f"{peer} {request!r} -> {lines[-1]}" if request is not None else f"{peer} -> {lines[-1]}")
+    try:
+        conn.sendall(("\n".join(lines) + "\n").encode("ascii", "replace"))
+        conn.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
+
+    try:
+        port = int(PORT)
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        print(f"fwd-listener: FWD_PORT {PORT!r} is not a port", file=sys.stderr)
+        return 2
+
+    try:
+        coder = coder_bin()
+    except RequestError as exc:
+        coder = f"(unavailable: {exc})"
+    allowed = allowed_workspaces()
+
+    server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        server.bind((HOST, port))
+    except OSError as exc:
+        msg = f"cannot bind {HOST}:{port}: {exc}"
+        log(msg)
+        print(f"fwd-listener: {msg}", file=sys.stderr)
+        return 1
+    server.listen(4)
+    server.settimeout(ACCEPT_TIMEOUT_S)
+
+    banner = (
+        f"listening on {HOST}:{port}; coder={coder}; "
+        f"workspaces={allowed if allowed is not None else 'none (no allowlist yet)'}; "
+        f"state={STATE_DIR}"
+    )
+    log(banner)
+    print(f"fwd-listener: {banner}", flush=True)
+
+    stopping = False
+
+    def on_term(signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, on_term)
+    signal.signal(signal.SIGINT, on_term)
+
+    while not stopping:
+        try:
+            conn, addr = server.accept()
+        except socket.timeout:
+            reap()
+            continue
+        except OSError as exc:
+            if stopping:
+                break
+            log(f"accept failed: {exc}")
+            time.sleep(0.5)
+            continue
+        with conn:
+            serve_one(conn, f"{addr[0]}:{addr[1]}")
+        reap()
+
+    log("stopping; running forwards are left up (stop them with `fwd stop all`)")
+    server.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
