@@ -88,6 +88,12 @@ compinit
 
 source "$ZSH_PLUGINS/fzf-tab/fzf-tab.plugin.zsh"   # after compinit, before autosuggestions
 
+# Vite+ (`vp`): the shell wrapper that lets `vp env use` change this shell, and its
+# completions, which need compinit. PATH entries live in .zsh_path.zsh. The
+# installer appends this line with an absolute home path to .zshenv and .zshrc;
+# remove those, this one covers both machines.
+[[ -f "$HOME/.config/vite-plus/env" ]] && source "$HOME/.config/vite-plus/env"
+
 # ── Tools ───────────────────────────────────────────────────────────────────
 # Interactive only: activate's hook runs at each prompt, which agent shells never show,
 # so they'd freeze PATH at the global versions. Non-interactive shells keep .zshenv's shims.
