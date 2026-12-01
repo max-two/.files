@@ -1,20 +1,32 @@
 #!/usr/bin/env bash
-# linear-work — handler for Linear's "Work on issue → Custom script".
+# linear-work — handler for Linear's "Work on issue → Custom script" (runs on the Mac).
 #
 # Linear runs this headlessly (bare environment, no TTY) with the issue in
-# LINEAR_* variables, wired up in ~/.linear/coding-tools.json. It creates a git
-# worktree for the issue branch, opens it as a Herdr workspace grouped under the
-# repo, and starts Claude in that workspace with the ticket as the first prompt.
+# LINEAR_* variables, wired up in ~/.linear/coding-tools.json. The repos and the
+# Herdr server live on the Coder box, so this script only maps the issue onto a
+# repo name and forwards it over ssh to spawn-session there, which creates the
+# worktree, opens it as a Herdr workspace grouped under the repo, and starts
+# Claude in it with the ticket as the first prompt. The prompt travels on stdin,
+# so nothing in it needs quoting.
 #
-# Repo selection: LINEAR_WORK_DIR must point at a checkout of the target repo.
-# Set a working directory on the issue or project in Linear; without it there is
-# nothing to create the worktree from, so the script notifies and exits.
+# Repo selection: LINEAR_WORK_DIR must be ~/code/<repo> or a path inside it (set
+# a working directory on the issue or project in Linear); <repo> is the name
+# repo-root resolves on the box.
 #
-# Requires the default Herdr session to be running (herdr, jq, and claude come
-# from the mise shims directory, since Linear provides almost no PATH).
+# LINEAR_REMOTE_HOST  ssh host of the box, e.g. <workspace>.coder. Linear's
+#                     environment is bare, so set it in ~/.localenv (plain
+#                     `export` lines), which this script sources.
+# LINEAR_LOCAL=1      run the old all-local flow instead: git and Herdr on this
+#                     Mac, the bare-repo layout under ~/code.
+#
+# Failures go to Notification Center and stderr. PATH is set because Linear
+# provides almost none.
 set -uo pipefail
 
 export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+# Machine-local environment, the same file .zshenv sources; LINEAR_REMOTE_HOST lives there.
+[ -f "$HOME/.localenv" ] && . "$HOME/.localenv"
 
 notify() {
   osascript -e "display notification \"$1\" with title \"Linear → Herdr\"" >/dev/null 2>&1 || true
@@ -27,63 +39,125 @@ prompt="${LINEAR_PROMPT:-}"
 workdir="${LINEAR_WORK_DIR:-}"
 
 [ -n "$branch" ] || { notify "Linear did not pass a branch name"; exit 1; }
-if [ -z "$workdir" ] || ! git -C "$workdir" rev-parse --git-dir >/dev/null 2>&1; then
-  notify "Set a working directory on the issue in Linear (LINEAR_WORK_DIR)"
-  exit 1
-fi
-herdr status server >/dev/null 2>&1 || { notify "Herdr server is not running"; exit 1; }
-
-# Herdr's worktree actions must start from the repo's parent workspace, not from a
-# linked checkout. Derive the parent from git's common dir: ~/code/<repo>/.bare or
-# <repo>/.git both sit directly under the parent, so LINEAR_WORK_DIR may point at the
-# parent or at any checkout inside it.
-repo_root=$(dirname "$(git -C "$workdir" rev-parse --path-format=absolute --git-common-dir)")
-
-# A checkout for this branch already exists -> open it. Otherwise create one;
-# `worktree create` checks out an existing local branch or creates a new one.
-if git -C "$workdir" worktree list --porcelain | grep -qx "branch refs/heads/$branch"; then
-  result=$(herdr worktree open --cwd "$repo_root" --branch "$branch" --label "$ticket" --focus) \
-    || { notify "herdr worktree open failed for $branch"; exit 1; }
-  # Re-opening an already-open workspace: Claude is presumably running there.
-  if [ "$(printf '%s' "$result" | jq -r '.result.already_open // false')" = true ]; then
-    exit 0
-  fi
-else
-  result=$(herdr worktree create --cwd "$repo_root" --branch "$branch" --label "$ticket" --focus) \
-    || { notify "herdr worktree create failed for $branch"; exit 1; }
-fi
-
-workspace_id=$(printf '%s' "$result" | jq -r '.result.workspace.workspace_id // empty')
-if [ -z "$workspace_id" ]; then
-  notify "Could not read the workspace id from herdr"
-  printf '%s\n' "$result" >&2
-  exit 1
-fi
-
-# The new workspace's root pane. Prefer the id in the reply; fall back to the
-# first pane listed for the workspace.
-pane_id=$(printf '%s' "$result" | jq -r '.result.root_pane.pane_id // empty')
-if [ -z "$pane_id" ]; then
-  pane_id=$(herdr pane list --workspace "$workspace_id" | jq -r '[.result.panes[]?.pane_id][0] // empty')
-fi
-if [ -z "$pane_id" ]; then
-  notify "Worktree opened, but no pane found to start Claude in"
-  exit 1
-fi
+[ -n "$workdir" ] || { notify "Set a working directory on the issue in Linear (LINEAR_WORK_DIR)"; exit 1; }
 
 # Agent names must match [a-z][a-z0-9_-]{0,31} and be unique among live agents.
-name=$(printf '%s' "${ticket:-issue}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-32)
-case "$name" in
-  [a-z]*) ;;
-  *) name="t-${name}" ;;
-esac
+agent_name() {
+  local name
+  name=$(printf '%s' "${1:-issue}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-' | cut -c1-32)
+  case "$name" in
+    [a-z]*) ;;
+    *) name="t-${name}" ;;
+  esac
+  printf '%s' "$name"
+}
 
-# `agent start` returns once Claude is at its prompt; the ticket rides in as
-# Claude's initial prompt.
-if [ -n "$prompt" ]; then
-  herdr agent start "$name" --kind claude --pane "$pane_id" -- "$prompt" >/dev/null \
-    || { notify "Worktree ready, but Claude did not start"; exit 1; }
+# ---------------------------------------------------------------------------
+# Remote flow: forward to spawn-session on the box.
+# ---------------------------------------------------------------------------
+run_remote() {
+  local rel repo host name cmd errfile status message
+  rel=${workdir#"$HOME/code/"}
+  repo=${rel%%/*}
+  if [ "$rel" = "$workdir" ] || [ -z "$repo" ]; then
+    notify "Working directory must be under ~/code/<repo> (got $workdir)"
+    return 1
+  fi
+  host="${LINEAR_REMOTE_HOST:-}"
+  if [ -z "$host" ]; then
+    notify "Set LINEAR_REMOTE_HOST (the box's ssh host, e.g. <workspace>.coder) in ~/.localenv"
+    return 1
+  fi
+  name=$(agent_name "$ticket")
+
+  # The absolute path, because an ssh command gets no login shell. The remote
+  # shell parses this line, hence printf %q, and expands the tilde itself (the
+  # box's home is not this Mac's).
+  # shellcheck disable=SC2088
+  cmd="~/scripts/herdr/spawn-session --repo $(printf '%q' "$repo") --branch $(printf '%q' "$branch") --name $(printf '%q' "$name")"
+  [ -n "$ticket" ] && cmd="$cmd --label $(printf '%q' "$ticket")"
+  [ -n "$prompt" ] && cmd="$cmd --prompt-file -"
+
+  errfile=$(mktemp "${TMPDIR:-/tmp}/linear-work.XXXXXX")
+  printf '%s' "$prompt" | ssh -o BatchMode=yes -o ConnectTimeout=15 "$host" "$cmd" >/dev/null 2>"$errfile"
+  status=$?
+  if [ "$status" -eq 255 ]; then
+    notify "Cannot reach $host over ssh"
+  elif [ "$status" -ne 0 ]; then
+    # spawn-session's error is the last JSON line on stderr; ssh noise may precede it.
+    message=$(grep '^{' "$errfile" | tail -n 1 | jq -r '.error.message // empty' 2>/dev/null)
+    notify "${message:-spawn-session failed on $host (exit $status)}"
+    cat "$errfile" >&2
+  else
+    notify "Claude started on ${ticket:-$branch} ($host)"
+  fi
+  rm -f "$errfile"
+
+  return "$status"
+}
+
+# ---------------------------------------------------------------------------
+# Local flow (LINEAR_LOCAL=1): the original all-on-this-Mac behaviour.
+# ---------------------------------------------------------------------------
+run_local() {
+  local repo_root result workspace_id pane_id name
+  git -C "$workdir" rev-parse --git-dir >/dev/null 2>&1 \
+    || { notify "LINEAR_WORK_DIR is not inside a git checkout: $workdir"; return 1; }
+  herdr status server >/dev/null 2>&1 || { notify "Herdr server is not running"; return 1; }
+
+  # Herdr's worktree actions must start from the repo's parent workspace, not from a
+  # linked checkout. Derive the parent from git's common dir: ~/code/<repo>/.bare or
+  # <repo>/.git both sit directly under the parent, so LINEAR_WORK_DIR may point at the
+  # parent or at any checkout inside it.
+  repo_root=$(dirname "$(git -C "$workdir" rev-parse --path-format=absolute --git-common-dir)")
+
+  # A checkout for this branch already exists -> open it. Otherwise create one;
+  # `worktree create` checks out an existing local branch or creates a new one.
+  if git -C "$workdir" worktree list --porcelain | grep -qx "branch refs/heads/$branch"; then
+    result=$(herdr worktree open --cwd "$repo_root" --branch "$branch" --label "$ticket" --focus) \
+      || { notify "herdr worktree open failed for $branch"; return 1; }
+    # Re-opening an already-open workspace: Claude is presumably running there.
+    if [ "$(printf '%s' "$result" | jq -r '.result.already_open // false')" = true ]; then
+      return 0
+    fi
+  else
+    result=$(herdr worktree create --cwd "$repo_root" --branch "$branch" --label "$ticket" --focus) \
+      || { notify "herdr worktree create failed for $branch"; return 1; }
+  fi
+
+  workspace_id=$(printf '%s' "$result" | jq -r '.result.workspace.workspace_id // empty')
+  if [ -z "$workspace_id" ]; then
+    notify "Could not read the workspace id from herdr"
+    printf '%s\n' "$result" >&2
+    return 1
+  fi
+
+  # The new workspace's root pane. Prefer the id in the reply; fall back to the
+  # first pane listed for the workspace.
+  pane_id=$(printf '%s' "$result" | jq -r '.result.root_pane.pane_id // empty')
+  if [ -z "$pane_id" ]; then
+    pane_id=$(herdr pane list --workspace "$workspace_id" | jq -r '[.result.panes[]?.pane_id][0] // empty')
+  fi
+  if [ -z "$pane_id" ]; then
+    notify "Worktree opened, but no pane found to start Claude in"
+    return 1
+  fi
+
+  name=$(agent_name "$ticket")
+
+  # `agent start` returns once Claude is at its prompt; the ticket rides in as
+  # Claude's initial prompt.
+  if [ -n "$prompt" ]; then
+    herdr agent start "$name" --kind claude --pane "$pane_id" -- "$prompt" >/dev/null \
+      || { notify "Worktree ready, but Claude did not start"; return 1; }
+  else
+    herdr agent start "$name" --kind claude --pane "$pane_id" >/dev/null \
+      || { notify "Worktree ready, but Claude did not start"; return 1; }
+  fi
+}
+
+if [ "${LINEAR_LOCAL:-0}" = 1 ]; then
+  run_local
 else
-  herdr agent start "$name" --kind claude --pane "$pane_id" >/dev/null \
-    || { notify "Worktree ready, but Claude did not start"; exit 1; }
+  run_remote
 fi
