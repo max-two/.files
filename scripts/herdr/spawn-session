@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# spawn-session — a git worktree, a Herdr workspace for it, and a named Claude in it.
+#
+# The shared back half of "start work on a ticket": Linear's "Work on issue" (via
+# linear-work on the Mac) and the orchestrator skill both call this on the machine
+# that holds the repos and the Herdr server. It
+#   1. resolves the repo's worktree parent with repo-root --parent,
+#   2. opens the branch's worktree if Herdr already knows one, else creates it
+#      (new branches start from --base, default origin/<default branch>, after a
+#      fetch so the base is current),
+#   3. starts Claude in the workspace's root pane as a named Herdr agent, with
+#      the prompt as its first message,
+#   4. prints one JSON object on stdout:
+#        {"workspace_id","tab_id","pane_id","worktree_path","branch","agent_name",
+#         "claude_session_id","worktree_created","agent_reused"[,"warnings":[...]]}
+#      claude_session_id is what `claude --resume` takes; it is null when Herdr's
+#      Claude integration has not reported it yet.
+#
+# Errors are one JSON object on stderr, {"error":{"code","message"[,"detail"]}},
+# with exit 1 (exit 2 for bad arguments). A failure after Claude started says so
+# in the message: the agent is then alive and reachable by name.
+#
+# usage: spawn-session --repo <name> --branch <branch> --name <agent-name>
+#                      [--label <text>] [--base <ref>] [--permission-mode <mode>]
+#                      [--prompt-file <path>|-] [--no-focus] [--timeout-ms <n>]
+#
+#   --repo            repo name as repo-root knows it (a directory name under ~/code)
+#   --branch          branch to check out; created from --base when it is new
+#   --name            Herdr agent name, [a-z][a-z0-9_-]{0,31}, unique among live
+#                     agents; also Claude's --name
+#   --label           workspace label (a ticket id); Herdr's default otherwise
+#   --base            start point for a new branch (default origin/<default>)
+#   --permission-mode passed to claude as --permission-mode
+#   --prompt-file     Claude's first prompt, from a file or stdin (-); none
+#                     without it
+#   --no-focus        leave the workspace in the background
+#   --timeout-ms      how long `herdr agent start` waits for Claude's prompt
+#                     (Herdr's default is 30000; max 300000)
+#
+# Running it again for the same branch is safe: an open workspace whose root pane
+# already runs the agent named --name is reported as is (agent_reused true); a
+# pane that runs anything else is an error.
+#
+# A single-line prompt under 1000 bytes rides on Claude's command line through
+# `herdr agent start`. Longer or multi-line prompts go through `herdr agent prompt`
+# once Claude is up, because `agent start` types a shell command line, which the
+# terminal caps (1024 bytes on macOS, 4095 on Linux) and which cannot carry
+# newlines reliably.
+#
+# Needs herdr, jq, git, and claude; the mise shims are added to PATH because ssh
+# commands, Herdr custom commands, and Linear start scripts without a login shell.
+# Portable bash (macOS ships 3.2).
+set -uo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+script_dir=$(cd "$(dirname "$0")" && pwd)
+# repo-root is a sibling script: scripts/git/repo-root in the repo and
+# ~/scripts/git/repo-root once linked. Fall back to PATH.
+repo_root_bin="$script_dir/../git/repo-root"
+[ -x "$repo_root_bin" ] || repo_root_bin="repo-root"
+
+errfile=$(mktemp "${TMPDIR:-/tmp}/spawn-session.XXXXXX")
+trap 'rm -f "$errfile"' EXIT
+
+usage() {
+  sed -n 's/^# usage: /usage: /p; s/^#                      /       /p' "$0" >&2
+  exit 2
+}
+
+# fail <code> <message> [detail]: JSON error on stderr, exit 1. A detail that is
+# itself JSON (Herdr's CLI errors are) is embedded as an object.
+fail() {
+  jq -cn --arg code "$1" --arg message "$2" --arg detail "${3:-}" '
+    {error: ({code: $code, message: $message}
+      + (if $detail == "" then {} else {detail: (try ($detail | fromjson) catch $detail)} end))}' >&2
+  exit 1
+}
+
+# herdr_call <args...>: run a herdr command, stdout to $reply, failure to $herdr_err.
+reply=""
+herdr_err=""
+herdr_call() {
+  if reply=$(herdr "$@" 2>"$errfile"); then
+    return 0
+  fi
+  herdr_err=$(cat "$errfile")
+
+  return 1
+}
+
+repo="" branch="" name="" label="" base="" permission_mode="" prompt_file="" timeout_ms=""
+focus_flag=--focus
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --repo|--branch|--name|--label|--base|--permission-mode|--prompt-file|--timeout-ms)
+      [ $# -ge 2 ] || { printf 'spawn-session: %s needs a value\n' "$1" >&2; usage; }
+      case "$1" in
+        --repo) repo="$2" ;;
+        --branch) branch="$2" ;;
+        --name) name="$2" ;;
+        --label) label="$2" ;;
+        --base) base="$2" ;;
+        --permission-mode) permission_mode="$2" ;;
+        --prompt-file) prompt_file="$2" ;;
+        --timeout-ms) timeout_ms="$2" ;;
+      esac
+      shift 2
+      ;;
+    --no-focus) focus_flag=--no-focus; shift ;;
+    -h|--help) usage ;;
+    *) printf 'spawn-session: unknown argument %s\n' "$1" >&2; usage ;;
+  esac
+done
+
+[ -n "$repo" ] && [ -n "$branch" ] && [ -n "$name" ] \
+  || { printf 'spawn-session: --repo, --branch, and --name are required\n' >&2; usage; }
+case "$name" in
+  [a-z]|[a-z][a-z0-9_-]*) [ ${#name} -le 32 ] || { printf 'spawn-session: --name is longer than 32 characters\n' >&2; usage; } ;;
+  *) printf 'spawn-session: --name must match [a-z][a-z0-9_-]{0,31}\n' >&2; usage ;;
+esac
+case "$name" in
+  *[!a-z0-9_-]*) printf 'spawn-session: --name must match [a-z][a-z0-9_-]{0,31}\n' >&2; usage ;;
+esac
+case "$timeout_ms" in
+  ''|*[!0-9]*) [ -z "$timeout_ms" ] || { printf 'spawn-session: --timeout-ms must be an integer\n' >&2; usage; } ;;
+esac
+
+prompt=""
+if [ -n "$prompt_file" ]; then
+  if [ "$prompt_file" = - ]; then
+    prompt=$(cat)
+  else
+    [ -r "$prompt_file" ] || fail prompt_file_unreadable "cannot read prompt file $prompt_file"
+    prompt=$(cat -- "$prompt_file")
+  fi
+fi
+
+warnings='[]'
+warn() {
+  warnings=$(printf '%s' "$warnings" | jq -c --arg w "$1" '. + [$w]')
+}
+
+herdr status server >/dev/null 2>&1 || fail herdr_not_running "Herdr server is not running"
+
+parent=$("$repo_root_bin" --parent "$repo" 2>"$errfile") || fail repo_not_found "$(cat "$errfile")"
+main=$("$repo_root_bin" "$repo" 2>"$errfile") || fail repo_not_found "$(cat "$errfile")"
+
+# --- Worktree -----------------------------------------------------------------
+
+herdr_call worktree list --cwd "$parent" \
+  || fail herdr_worktree_list_failed "herdr worktree list failed for $parent" "$herdr_err"
+existing=$(printf '%s' "$reply" | jq -c --arg b "$branch" '[.result.worktrees[]? | select(.branch == $b)][0] // empty')
+
+worktree_created=false
+if [ -n "$existing" ]; then
+  if [ "$(printf '%s' "$existing" | jq -r '.is_prunable')" = true ]; then
+    fail worktree_directory_missing \
+      "a worktree for $branch is registered at $(printf '%s' "$existing" | jq -r .path) but the directory is gone; run: git -C $main worktree prune"
+  fi
+  herdr_call worktree open --cwd "$parent" --branch "$branch" ${label:+--label "$label"} "$focus_flag" \
+    || fail herdr_worktree_open_failed "herdr worktree open failed for $branch" "$herdr_err"
+else
+  if [ -z "$base" ]; then
+    default=$(git -C "$main" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
+    default=${default#origin/}
+    if [ -z "$default" ]; then
+      for candidate in master main; do
+        if git -C "$main" show-ref -q --verify "refs/remotes/origin/$candidate"; then
+          default=$candidate
+          break
+        fi
+      done
+    fi
+    [ -n "$default" ] || fail default_branch_unknown "cannot tell the default branch of $main; pass --base"
+    # Herdr does not fetch, so refresh the base first. Offline is not fatal.
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$main" fetch --quiet origin "$default" 2>"$errfile"; then
+      warn "fetch of origin/$default failed, so the branch starts from the last fetched tip: $(tr '\n' ' ' <"$errfile")"
+    fi
+    base="origin/$default"
+  fi
+  herdr_call worktree create --cwd "$parent" --branch "$branch" --base "$base" ${label:+--label "$label"} "$focus_flag" \
+    || fail herdr_worktree_create_failed "herdr worktree create failed for $branch" "$herdr_err"
+  worktree_created=true
+fi
+
+workspace_id=$(printf '%s' "$reply" | jq -r '.result.workspace.workspace_id // empty')
+tab_id=$(printf '%s' "$reply" | jq -r '.result.tab.tab_id // empty')
+pane_id=$(printf '%s' "$reply" | jq -r '.result.root_pane.pane_id // empty')
+worktree_path=$(printf '%s' "$reply" | jq -r '.result.worktree.path // empty')
+already_open=$(printf '%s' "$reply" | jq -r '.result.already_open // false')
+pane_agent=$(printf '%s' "$reply" | jq -r '.result.root_pane.agent // empty')
+[ -n "$workspace_id" ] && [ -n "$pane_id" ] \
+  || fail herdr_reply_unreadable "no workspace or pane id in Herdr's reply" "$reply"
+
+# --- Agent --------------------------------------------------------------------
+
+print_result() {  # print_result <session-id> <agent-reused>
+  jq -cn --arg ws "$workspace_id" --arg tab "$tab_id" --arg pane "$pane_id" \
+    --arg path "$worktree_path" --arg branch "$branch" --arg name "$name" --arg sid "$1" \
+    --argjson created "$worktree_created" --argjson reused "$2" --argjson warnings "$warnings" '
+    {workspace_id: $ws, tab_id: $tab, pane_id: $pane, worktree_path: $path, branch: $branch,
+     agent_name: $name, claude_session_id: (if $sid == "" then null else $sid end),
+     worktree_created: $created, agent_reused: $reused}
+    + (if ($warnings | length) > 0 then {warnings: $warnings} else {} end)'
+}
+
+# Herdr's Claude hook reports the session id shortly after Claude starts.
+session_id_of() {
+  local info sid=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    info=$(herdr agent get "$1" 2>/dev/null) || info=""
+    sid=$(printf '%s' "$info" | jq -r '.result.agent.agent_session.value // empty')
+    [ -n "$sid" ] && break
+    sleep 0.5
+  done
+  printf '%s' "$sid"
+}
+
+if [ "$already_open" = true ] && [ -n "$pane_agent" ]; then
+  if herdr_call agent get "$name" && [ "$(printf '%s' "$reply" | jq -r '.result.agent.pane_id')" = "$pane_id" ]; then
+    print_result "$(session_id_of "$name")" true
+    exit 0
+  fi
+  fail pane_busy "workspace $workspace_id for $branch is open and its root pane $pane_id already runs $pane_agent; close it or choose that agent's name"
+fi
+
+inline_prompt=false
+if [ -n "$prompt" ] && [ "$(printf '%s' "$prompt" | wc -l | tr -d ' ')" = 0 ] \
+   && [ "$(printf '%s' "$prompt" | wc -c | tr -d ' ')" -lt 1000 ]; then
+  inline_prompt=true
+fi
+
+start=(agent start "$name" --kind claude --pane "$pane_id")
+[ -n "$timeout_ms" ] && start+=(--timeout "$timeout_ms")
+start+=(-- --name "$name")
+[ -n "$permission_mode" ] && start+=(--permission-mode "$permission_mode")
+[ "$inline_prompt" = true ] && start+=("$prompt")
+
+herdr_call "${start[@]}" \
+  || fail agent_start_failed "worktree $worktree_path is open as $workspace_id but Claude did not start in pane $pane_id" "$herdr_err"
+
+if [ -n "$prompt" ] && [ "$inline_prompt" = false ]; then
+  herdr_call agent prompt "$name" "$prompt" \
+    || fail agent_prompt_failed "Claude is running as $name in pane $pane_id but the prompt was not delivered" "$herdr_err"
+fi
+
+print_result "$(session_id_of "$name")" false
