@@ -65,8 +65,14 @@ sections, everything else under "Tool docs and help".
 - **Scripts** (`scripts/`): `battery/battery-status` (plain text for Herdr's tab bar),
   `claude/statusline.sh` (Claude Code status line; wired by the machine-local
   `~/.claude/settings.json`), `helix/hx-open` (dev servers' "open in editor" → Helix in a new Herdr
-  tab; `.zshrc` exports it as `LAUNCH_EDITOR`), `linear/linear-work` (Linear "Work on issue" →
-  Herdr worktree workspace with Claude started on the ticket), `herdr/worktree-remove` (fzf
+  tab; `.zshrc` exports it as `LAUNCH_EDITOR`), `git/repo-root` (where a repo's main checkout and
+  its worktree parent live on this machine, since the Mac has `~/code/<repo>/.bare` with sibling
+  checkouts and a Coder box has Coder's clone at `~/<repo>`; scripts and skills call it instead of
+  hardcoding paths), `herdr/spawn-session` (worktree, Herdr workspace, and a named Claude on a
+  branch, as one JSON-reporting command; the back half of Linear "Work on issue" and the
+  orchestrator's way of starting a session), `linear/linear-work` (Linear "Work on issue" on the
+  Mac → `spawn-session` on the box over ssh, prompt on stdin; `LINEAR_LOCAL=1` keeps the old
+  all-local flow), `herdr/worktree-remove` (fzf
   multi-select removal of worktrees across `~/code`, opened as a Herdr popup by Ctrl+Shift+d;
   renames each checkout aside and deletes it in the background because a mono checkout takes
   ~20 s to rm; never deletes branches), `yazi/*`.
@@ -133,8 +139,11 @@ sections, everything else under "Tool docs and help".
   shows the bare repo's `HEAD`; keep it pointed at the default branch
   (`git -C ~/code/<repo> symbolic-ref HEAD refs/heads/master`).
 - **Linear** launches `linear-work` with almost no PATH and no TTY; the script adds the mise shims
-  itself. It requires a working-directory preselected on the issue (`LINEAR_WORK_DIR`) and a
-  running Herdr server; it notifies via Notification Center and exits otherwise.
+  itself. It requires a working directory preselected on the issue (`LINEAR_WORK_DIR`, which must
+  be `~/code/<repo>` or inside it) and ssh access to the box (`LINEAR_REMOTE_HOST`, set in
+  `~/.localenv`), where `spawn-session` needs a running Herdr server; it notifies via Notification
+  Center and exits otherwise. Linear itself cannot run the script remotely: its terminal tools
+  are local-only, so the Mac forwards.
 - **`hx-open`** uses `herdr pane run`, so quitting Helix leaves a shell in that tab.
 - **Coder**: `install.sh` is the first script name `coder dotfiles` looks for; Coder runs it on
   every workspace start, from the clone at `~/.config/coderv2/dotfiles`, logging to
