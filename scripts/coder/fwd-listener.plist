@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for fwd-listener, the Mac end of `fwd` (README.md in this directory).
+  Template: launchd does not expand ~ or $HOME, so install it with the placeholder
+  replaced, as the README shows:
+
+    sed "s|__HOME__|$HOME|g" ~/scripts/coder/fwd-listener.plist \
+      > ~/Library/LaunchAgents/dev.max.fwd-listener.plist
+
+  RunAtLoad starts it at login; KeepAlive restarts it if it exits. The listener's own
+  log is ~/.local/state/fwd/listener.log; launchd's capture of its stdout/stderr (the
+  startup banner, a bind failure, a Python traceback) lands next to it. /usr/bin/python3
+  is Apple's, present once the Command Line Tools are; the script needs only the
+  standard library. If `coder` lives outside the PATH below, add FWD_CODER_BIN to the
+  EnvironmentVariables dict.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.max.fwd-listener</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>-I</string>
+    <string>__HOME__/scripts/coder/fwd-listener</string>
+  </array>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>WorkingDirectory</key>
+  <string>__HOME__</string>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>__HOME__/.local/state/fwd/launchd.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.local/state/fwd/launchd.err.log</string>
+</dict>
+</plist>
