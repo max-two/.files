@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=_lib.sh
+. "$(dirname "$0")/_lib.sh"
 
 file="${1:?file argument required}"
 dir="$(dirname "$file")"
@@ -10,4 +13,4 @@ else
     relative="$file"
 fi
 
-printf '%s' "$relative" | pbcopy
+printf '%s' "$relative" | clip
