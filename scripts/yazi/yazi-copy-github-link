@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=_lib.sh
+. "$(dirname "$0")/_lib.sh"
 
-yazi-github-url "$1" | pbcopy
+yazi-github-url "$1" | clip
