@@ -13,6 +13,8 @@ path=(
   "$HOME/.local/share/mise/shims"   # mise-managed tools (non-interactive shells)
   "$HOME/.local/bin"                # mise itself
   /opt/homebrew/bin(N)              # Homebrew, macOS only; (N) drops the entry when absent
+  /home/linuxbrew/.linuxbrew/bin(N) # Homebrew's Linux prefix, Coder boxes only; mise pours brew: formulae (navi) there
+  /home/linuxbrew/.linuxbrew/sbin(N)
   "$HOME"/scripts/*(N-/)            # this repo's scripts, one directory per tool
   $path
 )
