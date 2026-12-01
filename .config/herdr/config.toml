@@ -140,3 +140,16 @@ description = "remove worktrees (multi-select picker)"
 command = "~/scripts/herdr/worktree-remove"
 width = "90%"
 height = "80%"
+
+# Ctrl+Shift+F: forward ports from the Coder box to the Mac. Custom commands run on the
+# machine selected in the sidebar, so with the box selected this asks the box's Herdr to
+# open the max.fwd plugin's popup, which prompts for ports and runs `fwd`; fwd reaches the
+# Mac's listener through the SSH remote forward. The plugin lives in the private config
+# repo (~/code/claude-config/herdr-plugins/fwd), whose bootstrap links it on the box. With
+# Local selected the plugin is not linked, so the key does nothing. Details:
+# scripts/coder/README.md.
+[[keys.command]]
+key = "ctrl+shift+f"
+type = "shell"
+description = "forward box ports to the Mac (fwd popup)"
+command = "\"${HERDR_BIN_PATH:-herdr}\" plugin pane open --plugin max.fwd --entrypoint ask"
