@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# repo-root — where a repo lives on this machine.
+#
+# The same repos sit in different layouts on the Mac and on a Coder box, so
+# scripts and skills ask this instead of hardcoding a path:
+#   Mac:  ~/code/<repo>/.bare plus sibling checkouts; the default branch is
+#         checked out at ~/code/<repo>/master (or main). A plain clone at
+#         ~/code/<repo> is accepted too.
+#   Box:  Coder's clone at ~/<repo> is the main checkout. Worktrees live under
+#         ~/code/<repo>/<branch>, and ~/code/<repo> itself is not a repo.
+#
+#   repo-root <name>           the main checkout: the first of ~/code/<name>/master,
+#                              ~/code/<name>/main, ~/code/<name>, ~/<name> that is
+#                              the top of a git work tree
+#   repo-root --parent <name>  the directory Herdr's worktree commands take as
+#                              --cwd: ~/code/<name> when it holds .bare or is a
+#                              plain clone, else ~/<name>
+#   repo-root --list           every repo those rules find, one name per line
+#
+# Prints the path on stdout; exits 1 with a message on stderr when nothing
+# matches. Portable bash (macOS ships 3.2); PATH is set because Herdr's custom
+# commands and Linear start scripts without a login shell.
+set -uo pipefail
+
+export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+
+code_dir="$HOME/code"
+
+usage() {
+  cat >&2 <<'USAGE'
+usage: repo-root <name>            main checkout of <name> on this machine
+       repo-root --parent <name>   worktree parent for herdr worktree --cwd
+       repo-root --list            known repos
+USAGE
+  exit 2
+}
+
+# True when $1 is itself the top level of a git work tree (not a bare repo, not a
+# directory that merely sits inside some larger work tree such as a repo at ~).
+is_work_tree() {
+  local dir="$1" top real
+  [ -d "$dir" ] || return 1
+  top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 1
+  real=$(cd "$dir" 2>/dev/null && pwd -P) || return 1
+  [ "$top" = "$real" ]
+}
+
+main_checkout() {
+  local name="$1" candidate
+  for candidate in "$code_dir/$name/master" "$code_dir/$name/main" "$code_dir/$name" "$HOME/$name"; do
+    if is_work_tree "$candidate"; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+worktree_parent() {
+  local name="$1"
+  if [ -d "$code_dir/$name/.bare" ] || is_work_tree "$code_dir/$name"; then
+    printf '%s\n' "$code_dir/$name"
+    return 0
+  fi
+  if is_work_tree "$HOME/$name"; then
+    printf '%s\n' "$HOME/$name"
+    return 0
+  fi
+
+  return 1
+}
+
+list_repos() {
+  local dir name
+  for dir in "$code_dir"/*/ "$HOME"/*/; do
+    [ -d "$dir" ] || continue
+    name=$(basename "$dir")
+    if main_checkout "$name" >/dev/null; then
+      printf '%s\n' "$name"
+    fi
+  done | sort -u
+}
+
+not_found() {
+  printf 'repo-root: no checkout of %s on this machine (looked for ~/code/%s/master, ~/code/%s/main, ~/code/%s, ~/%s)\n' \
+    "$1" "$1" "$1" "$1" "$1" >&2
+  exit 1
+}
+
+mode=root
+case "${1:-}" in
+  -h|--help|'') usage ;;
+  --list) [ $# -eq 1 ] || usage; list_repos; exit 0 ;;
+  --parent) mode=parent; shift ;;
+  --*) usage ;;
+esac
+[ $# -eq 1 ] || usage
+name="$1"
+case "$name" in
+  ''|*/*|.|..) usage ;;
+esac
+
+case "$mode" in
+  root) main_checkout "$name" || not_found "$name" ;;
+  parent) worktree_parent "$name" || not_found "$name" ;;
+esac
