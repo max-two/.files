@@ -24,7 +24,7 @@
 			"ls *": "allow"
 		},
 		"external_directory": {
-			"/Users/max/*": "allow",
+			"{env:HOME}/*": "allow",
 			"/opt/homebrew/*": "allow"
 		}
 	},

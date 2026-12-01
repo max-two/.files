@@ -6,8 +6,9 @@
 set -eu
 cd "$(dirname "$0")"
 
-# Always our own mise: the one a Coder box ships (apt, /usr/bin/mise) is too old
-# to parse mise.toml.
+# Always our own mise, not the one a Coder box ships: older templates have an apt
+# mise (/usr/bin/mise) too old to parse mise.toml, the current one a root-owned
+# /usr/local/bin/mise that reads it fine but only updates when the template does.
 if [ ! -x "$HOME/.local/bin/mise" ]; then
   curl -fsSL https://mise.run | sh
 fi
