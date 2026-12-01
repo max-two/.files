@@ -8,8 +8,8 @@
 #   2. opens the branch's worktree if Herdr already knows one, else creates it
 #      (new branches start from --base, default origin/<default branch>, after a
 #      fetch so the base is current),
-#   3. starts Claude in the workspace's root pane as a named Herdr agent, with
-#      the prompt as its first message,
+#   3. starts Claude in the workspace's root pane as a named Herdr agent, then
+#      hands it the prompt as its first message,
 #   4. prints one JSON object on stdout:
 #        {"workspace_id","tab_id","pane_id","worktree_path","branch","agent_name",
 #         "claude_session_id","worktree_created","agent_reused"[,"warnings":[...]]}
@@ -32,20 +32,31 @@
 #   --base            start point for a new branch (default origin/<default>)
 #   --permission-mode passed to claude as --permission-mode
 #   --prompt-file     Claude's first prompt, from a file or stdin (-); none
-#                     without it
+#                     without it. One line, pointing at a brief file, is the
+#                     reliable shape (see below)
 #   --no-focus        leave the workspace in the background
-#   --timeout-ms      how long `herdr agent start` waits for Claude's prompt
-#                     (Herdr's default is 30000; max 300000)
+#   --timeout-ms      how long `herdr agent start` waits for Claude to be ready
+#                     for input (Herdr's default is 30000; max 300000)
 #
 # Running it again for the same branch is safe: an open workspace whose root pane
 # already runs the agent named --name is reported as is (agent_reused true); a
 # pane that runs anything else is an error.
 #
-# A single-line prompt under 1000 bytes rides on Claude's command line through
-# `herdr agent start`. Longer or multi-line prompts go through `herdr agent prompt`
-# once Claude is up, because `agent start` types a shell command line, which the
-# terminal caps (1024 bytes on macOS, 4095 on Linux) and which cannot carry
-# newlines reliably.
+# The prompt is delivered with `herdr agent prompt` once Claude is at its input
+# box, never on Claude's command line: `agent start` types a shell command line,
+# which the terminal caps (1024 bytes on macOS, 4095 on Linux) and which cannot
+# carry newlines, and a prompt on the command line makes Claude start working at
+# once, so `agent start` would only return when that whole first turn settles.
+# Typed is not submitted: a pasted prompt can sit unsent in the input box (seen
+# with multi-line briefs), so after typing it the script waits up to 15 s for
+# Claude to start a turn and reports agent_prompt_not_taken otherwise. A single
+# line is the reliable shape: put a long brief in a file and point the prompt at
+# it ("Read and follow <path>").
+#
+# When `agent start` itself times out, Herdr lets go of the agent's name even if
+# Claude has come up in the pane meanwhile; the script then gives the name back
+# with `herdr agent rename` and goes on with a warning. Claude blocked on a
+# dialog during startup (`agent_not_ready`) is still a failure.
 #
 # Needs herdr, jq, git, and claude; the mise shims are added to PATH because ssh
 # commands, Herdr custom commands, and Linear start scripts without a login shell.
@@ -225,24 +236,40 @@ if [ "$already_open" = true ] && [ -n "$pane_agent" ]; then
   fail pane_busy "workspace $workspace_id for $branch is open and its root pane $pane_id already runs $pane_agent; close it or choose that agent's name"
 fi
 
-inline_prompt=false
-if [ -n "$prompt" ] && [ "$(printf '%s' "$prompt" | wc -l | tr -d ' ')" = 0 ] \
-   && [ "$(printf '%s' "$prompt" | wc -c | tr -d ' ')" -lt 1000 ]; then
-  inline_prompt=true
-fi
-
 start=(agent start "$name" --kind claude --pane "$pane_id")
 [ -n "$timeout_ms" ] && start+=(--timeout "$timeout_ms")
 start+=(-- --name "$name")
 [ -n "$permission_mode" ] && start+=(--permission-mode "$permission_mode")
-[ "$inline_prompt" = true ] && start+=("$prompt")
 
-herdr_call "${start[@]}" \
-  || fail agent_start_failed "worktree $worktree_path is open as $workspace_id but Claude did not start in pane $pane_id" "$herdr_err"
+if ! herdr_call "${start[@]}"; then
+  start_err="$herdr_err"
+  # See the header: after a `timeout` a Claude that came up late is in the pane
+  # without its name. Anything else is final.
+  code=$(printf '%s' "$start_err" | jq -r '.error.code // empty' 2>/dev/null)
+  status=""
+  if [ "$code" = timeout ] && herdr_call agent list; then
+    status=$(printf '%s' "$reply" | jq -r --arg p "$pane_id" \
+      '[.result.agents[]? | select(.pane_id == $p and .agent == "claude")][0].agent_status // empty')
+  fi
+  case "$status" in
+    working|idle|done|blocked)
+      herdr_call agent rename "$pane_id" "$name" \
+        || fail agent_rename_failed "Claude came up in pane $pane_id after agent start timed out, but renaming it $name failed" "$herdr_err"
+      warn "agent start timed out before Claude was ready; Claude is now $status in pane $pane_id and its name $name was restored"
+      ;;
+    *)
+      fail agent_start_failed "worktree $worktree_path is open as $workspace_id but Claude did not start in pane $pane_id" "$start_err"
+      ;;
+  esac
+fi
 
-if [ -n "$prompt" ] && [ "$inline_prompt" = false ]; then
+if [ -n "$prompt" ]; then
   herdr_call agent prompt "$name" "$prompt" \
     || fail agent_prompt_failed "Claude is running as $name in pane $pane_id but the prompt was not delivered" "$herdr_err"
+  # A turn that has started, or has already ended or stopped at a question,
+  # proves the prompt was submitted and not merely typed.
+  herdr_call agent wait "$name" --until working --until 'done' --until blocked --timeout 15000 \
+    || fail agent_prompt_not_taken "Claude is running as $name in pane $pane_id and the prompt was typed, but no turn started within 15 s; the text may be sitting unsent in its input box" "$herdr_err"
 fi
 
 print_result "$(session_id_of "$name")" false
