@@ -38,3 +38,8 @@
 	clean = git-lfs clean -- %f
 [fetch]
 	prune = true
+
+# Personal repos: git's HTTPS auth goes through the gh login (max-two). Scoped to
+# this namespace, so an org repo keeps whatever the machine already does for it.
+[credential "https://github.com/max-two"]
+	helper = !gh auth git-credential
