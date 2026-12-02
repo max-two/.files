@@ -224,6 +224,42 @@ def all_forwards() -> List[Forward]:
 children: Dict[int, subprocess.Popen] = {}  # Mac port -> child this process started
 
 
+def local_port_holder(local: int) -> Optional[str]:
+    """Who already listens on the Mac port, or None when it is free. `coder port-forward`
+    binds 127.0.0.1 and ::1 and only fails on the bind after it has connected to the
+    workspace, which is later than START_GRACE_S, so the check has to happen first."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as probe:
+                probe.bind((host, local))
+        except OSError:
+            break
+    else:
+        return None
+    lsof = shutil.which("lsof")
+    if lsof:
+        try:
+            out = subprocess.run(
+                [lsof, "-nP", f"-iTCP:{local}", "-sTCP:LISTEN", "-Fcp"],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        # -F output: p<pid> then c<command>, one field per line
+        pid = command = ""
+        for field in out.splitlines():
+            if field.startswith("p"):
+                pid = field[1:]
+            elif field.startswith("c"):
+                command = field[1:]
+        if pid:
+            return f"{command or 'a process'} (pid {pid})"
+    return "another process"
+
+
 def pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -327,6 +363,13 @@ def start_forward(workspace: str, remote: int, local: int, lines: List[str]) -> 
         if len(lines) == before:
             stop_forward(existing)
             replaced = True
+
+    holder = local_port_holder(local)
+    if holder is not None:
+        raise RequestError(
+            f"port {local} on the Mac is already taken by {holder}; "
+            f"pick another Mac port with `fwd {remote}:<port>`"
+        )
 
     argv = [coder, "port-forward", workspace, "--tcp", f"{local}:{remote}"]
     started = now_utc()
