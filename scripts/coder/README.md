@@ -81,13 +81,19 @@ Requires the `coder` CLI logged in (`coder list` works) and this repo's dotfiles
    `EnvironmentVariables`.
 
 3. Carry the port into every Coder connection. In `~/.ssh/config`, add the `RemoteForward`
-   line to the `Host *.coder` block that already sits above Coder's generated block:
+   line to your own `Host *.coder` block, the one above the `# ----START-CODER----` marker that
+   also sets `UserKnownHostsFile`:
 
    ```
    Host *.coder
      UserKnownHostsFile ~/.ssh/known_hosts
      RemoteForward 127.0.0.1:47321 127.0.0.1:47321
    ```
+
+   Coder generates a `Host *.coder` block of its own inside the managed section below the marker.
+   Do not put the line there: `coder config-ssh` rewrites that section and the line would vanish
+   the next time it runs. OpenSSH applies `RemoteForward` from every matching block, so the line
+   works from your block even though Coder's block matches the same hosts.
 
    The first address is the box end (sshd listens there, on the box's loopback), the second
    is the Mac end (the daemon). Herdr's managed SSH connection is OpenSSH with this config, so
