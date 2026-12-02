@@ -52,7 +52,13 @@ Requires the `coder` CLI logged in (`coder list` works) and this repo's dotfiles
 1. Create the allowlist. `~/.config/fwd/workspaces` holds one workspace name per line, as
    `coder list` shows it (`#` starts a comment). The daemon refuses every other name, and
    refuses everything while the file is missing (unless `FWD_WORKSPACE` is set in the plist). It is read on each request, so edits apply
-   at once. It is not tracked in this repo because it carries real workspace names.
+   at once. It is not tracked in this repo because it carries real workspace names, so the
+   directory does not exist until you create it:
+
+   ```sh
+   mkdir -p ~/.config/fwd
+   printf '<workspace>\n' > ~/.config/fwd/workspaces
+   ```
 
 2. Install the launchd agent. launchd does not expand `~`, so the plist is a template:
 
