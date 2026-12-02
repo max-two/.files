@@ -11,14 +11,24 @@ The Mac's ssh config carries that port into each Coder box as an SSH remote forw
 
 The answer is text lines, the last one `ok` or `err <reason>`:
 
-    fwd   -> `forwarded <local> <workspace> <remote> pid <pid>` or `replaced ...` per port
+    fwd   -> `forwarded <local> <workspace> <remote> pid <pid>` per port, or
+             `moved <local> <workspace> <remote> pid <pid> from <asked> <holder...>` when
+             the Mac port asked for was taken and a free one was picked,
+             `kept <local> <workspace> <remote> pid <pid>` when that box port was already
+             forwarded, or `replaced ...` when `<remote>:<local>` took over a Mac port
     list  -> `forward <local> <workspace> <remote> pid <pid> since <utc-time>` per forward
     stop  -> `stopped <local> <workspace> <remote>` per forward
     any   -> `exited <local> <workspace> <remote> pid <pid>` for a forward found dead,
              `stale ...` for a record whose pid is no longer a port-forward
 
+A bare `<remote-port>` asks for the same number on the Mac but does not insist: a live
+forward of that box port is reused, and a Mac port something else holds is skipped for the
+next free one above it (an ephemeral port when none is free there). `<remote>:<local>`
+pins the Mac port: a forward of ours on it is stopped and replaced, anything else holding
+it is an error.
+
 For `fwd` it starts `coder port-forward <workspace> --tcp <local>:<remote>` detached, one
-child per Mac port, after stopping a child already on that port. Children are tracked in
+child per Mac port. Children are tracked in
 ~/.local/state/fwd/<local-port>.json (pid, workspace, ports, start time, argv) and their
 output goes to <local-port>.log next to it. They run in their own session, so a listener
 restart leaves the forwards up; `stop` ends them.
@@ -231,6 +241,8 @@ def local_port_holder(local: int) -> Optional[str]:
     for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
         try:
             with socket.socket(family, socket.SOCK_STREAM) as probe:
+                # a listener still counts as taken; connections in TIME_WAIT do not
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((host, local))
         except OSError:
             break
@@ -353,23 +365,60 @@ def prune_dead(lines: List[str], only_local: Optional[int] = None) -> None:
         lines.append(f"exited {fw.describe()} pid {fw.pid}")
 
 
-def start_forward(workspace: str, remote: int, local: int, lines: List[str]) -> None:
+def live_forward_of(workspace: str, remote: int) -> Optional[Forward]:
+    """A running forward of this box port, whatever Mac port it got."""
+    for fw in all_forwards():
+        if fw.workspace == workspace and fw.remote == remote:
+            if pid_alive(fw.pid) and pid_is_port_forward(fw.pid):
+                return fw
+    return None
+
+
+def pick_free_local(asked: int) -> int:
+    """The first free Mac port above the one asked for, within 100 of it; past that, one
+    the OS hands out. Our own live forwards count as taken even before their child binds."""
+    for candidate in range(asked + 1, min(asked + 100, PORT_MAX) + 1):
+        ours = load_forward(candidate)
+        if ours is not None and pid_alive(ours.pid) and pid_is_port_forward(ours.pid):
+            continue
+        if local_port_holder(candidate) is None:
+            return candidate
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def start_forward(workspace: str, remote: int, local: int, pinned: bool, lines: List[str]) -> None:
     coder = coder_bin()
-    existing = load_forward(local)
+    if not pinned:
+        running = live_forward_of(workspace, remote)
+        if running is not None:
+            lines.append(f"kept {running.describe()} pid {running.pid}")
+            return
+
+    asked = local
     replaced = False
+    holder = None
+    existing = load_forward(local)
     if existing is not None:
         before = len(lines)
         prune_dead(lines, only_local=local)
-        if len(lines) == before:
-            stop_forward(existing)
-            replaced = True
-
-    holder = local_port_holder(local)
+        if len(lines) == before:  # the record's child is still running
+            if pinned:
+                stop_forward(existing)
+                replaced = True
+            else:
+                holder = f"our forward of box port {existing.remote}"
+    if not replaced and holder is None:
+        holder = local_port_holder(local)
     if holder is not None:
-        raise RequestError(
-            f"port {local} on the Mac is already taken by {holder}; "
-            f"pick another Mac port with `fwd {remote}:<port>`"
-        )
+        if pinned:
+            raise RequestError(
+                f"port {local} on the Mac is already taken by {holder}; "
+                f"pick another Mac port with `fwd {remote}:<port>`, or `fwd {remote}` to have one picked"
+            )
+        local = pick_free_local(asked)
+    moved_from = (asked, holder) if local != asked else None
 
     argv = [coder, "port-forward", workspace, "--tcp", f"{local}:{remote}"]
     started = now_utc()
@@ -405,8 +454,12 @@ def start_forward(workspace: str, remote: int, local: int, lines: List[str]) -> 
     children[local] = proc
     fw = Forward(local, workspace, remote, proc.pid, started, argv)
     fw.save()
-    word = "replaced" if replaced else "forwarded"
-    lines.append(f"{word} {fw.describe()} pid {proc.pid}")
+    if moved_from is not None:
+        asked, why = moved_from
+        lines.append(f"moved {fw.describe()} pid {proc.pid} from {asked} {why}")
+    else:
+        word = "replaced" if replaced else "forwarded"
+        lines.append(f"{word} {fw.describe()} pid {proc.pid}")
 
 
 # --- requests --------------------------------------------------------------------------
@@ -422,17 +475,19 @@ def handle_fwd(args: List[str], lines: List[str]) -> None:
         parts = spec.split(":")
         if len(parts) == 1:
             remote = local = check_port(parts[0], "remote")
+            pinned = False
         elif len(parts) == 2:
             remote = check_port(parts[0], "remote")
             local = check_port(parts[1], "local")
+            pinned = True
         else:
             raise RequestError(f"bad port spec {spec!r}: use <remote> or <remote>:<local>")
         if local in seen:
             raise RequestError(f"local port {local} is given twice")
         seen.add(local)
-        specs.append((remote, local))
-    for remote, local in specs:
-        start_forward(workspace, remote, local, lines)
+        specs.append((remote, local, pinned))
+    for remote, local, pinned in specs:
+        start_forward(workspace, remote, local, pinned, lines)
 
 
 def handle_list(args: List[str], lines: List[str]) -> None:

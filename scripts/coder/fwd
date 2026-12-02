@@ -35,12 +35,14 @@ usage: fwd <port>[:<local-port>] ...   forward box ports to the Mac
        fwd list                        show the forwards the Mac is running
        fwd stop <port>|all             stop the forward on that Mac port, or all of them
 
-<port> is the port a server listens on in this box; <local-port> is the port it gets on the
-Mac (default: the same number). Ports are 1024 to 65535. On success one http://localhost:<port>
-link per forward is printed. A forward already on that Mac port is replaced.
+<port> is the port a server listens on in this box. On the Mac it gets the same number when
+that is free, otherwise the next free port; the printed link says which. Asking again for a
+box port that is already forwarded prints its existing link. <local-port> pins the Mac port
+instead: a forward of ours on it is replaced, anything else holding it is an error. Ports are
+1024 to 65535. On success one http://localhost:<port> link per forward is printed.
 
-  fwd 6006                 Storybook: http://localhost:6006 on the Mac
-  fwd 3000 6006:7006       a dev server on 3000, Storybook on the Mac's 7006 because 6006 is taken
+  fwd 6006                 Storybook: http://localhost:6006 on the Mac (or the next free port)
+  fwd 3000 6006:7006       a dev server on 3000, Storybook pinned to the Mac's 7006
 
 Workspace: \$CODER_WORKSPACE_NAME (${workspace:-unset}), override with FWD_WORKSPACE.
 Listener: ${listen_host}:${listen_port} (FWD_PORT). Install and troubleshooting: ~/scripts/coder/README.md
@@ -139,11 +141,13 @@ talk() {
 # Each answer line is `<word> <local> <workspace> <remote> [pid <pid>] [since <time>]`.
 # Unknown words are printed as they came, so a newer listener still reads sensibly.
 print_fwd_reply() {
-  local line word local_port ws remote _pid pid
+  local line word local_port ws remote _pid pid _from asked why
   for line in "${reply_lines[@]+"${reply_lines[@]}"}"; do
-    read -r word local_port ws remote _pid pid <<<"$line"
+    read -r word local_port ws remote _pid pid _from asked why <<<"$line"
     case "$word" in
       forwarded) printf 'http://localhost:%s  (%s:%s)\n' "$local_port" "$ws" "$remote" ;;
+      moved)     printf 'http://localhost:%s  (%s:%s; Mac port %s is taken by %s)\n' "$local_port" "$ws" "$remote" "$asked" "$why" ;;
+      kept)      printf 'http://localhost:%s  (%s:%s, already forwarded)\n' "$local_port" "$ws" "$remote" ;;
       replaced)  printf 'http://localhost:%s  (%s:%s, replaced the previous forward on %s)\n' "$local_port" "$ws" "$remote" "$local_port" ;;
       exited)    printf 'localhost:%s -> %s:%s had exited (pid %s); removed. Its output is ~/.local/state/fwd/%s.log on the Mac.\n' "$local_port" "$ws" "$remote" "$pid" "$local_port" ;;
       *)         printf '%s\n' "$line" ;;
@@ -236,7 +240,7 @@ case "$1" in
         *" $local_port "*) die "Mac port $local_port is given twice" ;;
       esac
       seen_local="$seen_local$local_port "
-      specs+=("$remote:$local_port")
+      specs+=("$arg")  # bare <port> stays bare: the listener may move it; <port>:<local> pins
     done
     run fwd "fwd $workspace ${specs[*]}"
     ;;
