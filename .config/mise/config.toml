@@ -41,6 +41,7 @@ marksman = "latest"
 
 # review, agents, extraction
 "github:umputun/revdiff" = "latest"
+"npm:greptile" = "latest"
 opencode = "latest"
 agent-browser = "latest"
 "npm:defuddle" = "latest"
