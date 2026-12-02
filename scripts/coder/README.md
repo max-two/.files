@@ -1,7 +1,9 @@
 # fwd: forward Coder box ports to the Mac in one command
 
 On the box, `fwd 6006` makes `http://localhost:6006` on the Mac reach port 6006 in the box,
-and prints that link. Nothing has to be typed on the Mac: a small daemon there runs
+and prints that link. When 6006 is already taken on the Mac the daemon picks the next free
+port instead and the printed link says so; asking again for a box port that is already
+forwarded prints its existing link. Nothing has to be typed on the Mac: a small daemon there runs
 `coder port-forward` on request, and the request travels from the box to the Mac through
 an SSH remote forward that the Mac's ssh config adds to every Coder connection.
 
@@ -18,8 +20,8 @@ Files in this directory:
 ## On the box
 
 ```sh
-fwd 6006                # http://localhost:6006 on the Mac -> box port 6006
-fwd 3000 6006:7006      # box 3000 on Mac 3000; box 6006 on Mac 7006 (6006 taken there)
+fwd 6006                # http://localhost:6006 on the Mac -> box port 6006, or the next free Mac port
+fwd 3000 6006:7006      # box 3000 as above; box 6006 pinned to Mac port 7006 (an error if 7006 is taken)
 fwd list                # what the Mac is forwarding, with pids and start times
 fwd stop 6006           # stop the forward on Mac port 6006
 fwd stop all
@@ -60,22 +62,23 @@ Requires the `coder` CLI logged in (`coder list` works) and this repo's dotfiles
    printf '<workspace>\n' > ~/.config/fwd/workspaces
    ```
 
-2. Install the launchd agent. launchd does not expand `~`, so the plist is a template:
+2. Install the launchd agent, from the dotfiles repo:
 
    ```sh
-   mkdir -p ~/.local/state/fwd ~/Library/LaunchAgents
-   sed "s|__HOME__|$HOME|g" ~/scripts/coder/fwd-listener.plist > ~/Library/LaunchAgents/dev.max.fwd-listener.plist
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.max.fwd-listener.plist
-   launchctl print gui/$(id -u)/dev.max.fwd-listener | grep -E 'state|pid'
+   mise run fwd-listener
    tail -1 ~/.local/state/fwd/listener.log      # "listening on 127.0.0.1:47321; coder=/opt/homebrew/bin/coder; workspaces=['<workspace>']"
    ```
 
+   The task fills the plist template (launchd does not expand `~`) into
+   `~/Library/LaunchAgents/dev.max.fwd-listener.plist`, unloads any earlier copy, and loads
+   it. launchd then starts the daemon at every login and restarts it if it exits, so this is
+   a one-time step; run the task again after pulling a change to `fwd-listener` or its plist,
+   which is the only time the running daemon needs replacing. Remove with
+   `launchctl bootout gui/$(id -u)/dev.max.fwd-listener`.
+
    The plist puts `/opt/homebrew/bin` and `~/.local/bin` on the daemon's PATH, which is where
    `coder` is found. If it lives elsewhere, add a `FWD_CODER_BIN` entry to the plist's
-   `EnvironmentVariables`. After editing the daemon or the plist:
-   `launchctl kickstart -k gui/$(id -u)/dev.max.fwd-listener` (and `bootout` then `bootstrap`
-   again when the plist itself changed). Remove with
-   `launchctl bootout gui/$(id -u)/dev.max.fwd-listener`.
+   `EnvironmentVariables`.
 
 3. Carry the port into every Coder connection. In `~/.ssh/config`, add the `RemoteForward`
    line to the `Host *.coder` block that already sits above Coder's generated block:
@@ -144,10 +147,12 @@ up (`fwd list` still shows them, `fwd stop all` ends them).
   first session is up, because the box end is already served.
 - **`err workspace 'x' is not in ~/.config/fwd/workspaces`.** Add the name there; no
   restart needed. On the box, `echo $CODER_WORKSPACE_NAME` shows what `fwd` sends.
+- **`err port 7006 on the Mac is already taken by Google Chrome (pid 123); ...`.** Only a
+  pinned `<port>:<local-port>` gets this; the daemon checks the Mac port before starting
+  anything. Pin a different Mac port, or drop the pin and let the daemon pick one.
 - **`err coder port-forward for 6006:6006 exited with status 1: ...`.** The daemon started
   `coder` and it quit within 1.5 seconds. The line carries the end of its output; the usual
-  causes are the Mac port being in use (pick another: `fwd 6006:7006`), or the Coder session
-  on the Mac having expired (`coder login` there). Full output:
+  cause is the Coder session on the Mac having expired (`coder login` there). Full output:
   `~/.local/state/fwd/<port>.log`.
 - **`err coder not found on the listener's PATH`.** Set `FWD_CODER_BIN` in the plist.
 - **A link is printed but the page does not load.** The forward is up on the Mac, but nothing

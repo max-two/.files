@@ -54,3 +54,27 @@ mise completion zsh > "$HOME/.zfunc/_mise"
 herdr completion zsh > "$HOME/.zfunc/_herdr"
 gh completion -s zsh > "$HOME/.zfunc/_gh"
 """
+
+# The Mac end of `fwd` (scripts/coder/README.md): fills the launchd plist template, since
+# launchd does not expand `~`, and (re)loads the agent. launchd starts it at every login
+# from then on; run this again only after a change to fwd-listener or its plist.
+[tasks.fwd-listener]
+description = "Install or reload the fwd-listener launchd agent (macOS only)"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$(uname -s)" = Darwin ] || { echo "fwd-listener: launchd agent, macOS only; nothing to do here"; exit 0; }
+label=dev.max.fwd-listener
+domain="gui/$(id -u)"
+plist="$HOME/Library/LaunchAgents/$label.plist"
+mkdir -p "$HOME/.local/state/fwd" "$HOME/Library/LaunchAgents"
+sed "s|__HOME__|$HOME|g" scripts/coder/fwd-listener.plist > "$plist"
+launchctl bootout "$domain/$label" 2>/dev/null || true
+# bootout finishes in the background; bootstrap right after it can still see the old job
+for attempt in 1 2 3 4 5; do
+  if launchctl bootstrap "$domain" "$plist" 2>/dev/null; then break; fi
+  [ "$attempt" -lt 5 ] || { echo "fwd-listener: launchctl bootstrap failed; is the old job still unloading?" >&2; exit 1; }
+  sleep 1
+done
+launchctl print "$domain/$label" | grep -E '^\\s*(state|pid) ' || true
+"""
