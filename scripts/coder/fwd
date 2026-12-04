@@ -70,6 +70,7 @@ unreachable() {
     refused)
       printf 'fwd: nothing is listening on %s:%s in this box.\n' "$listen_host" "$listen_port"
       printf 'The request travels to the Mac through an SSH remote forward, and this box has none open.\n'
+      printf 'The usual cause is that the Mac is asleep or Herdr is not connected to this box; ask for the link again once it is.\n'
       ;;
     closed)
       printf 'fwd: connected to %s:%s, but the Mac did not answer.\n' "$listen_host" "$listen_port"
@@ -80,7 +81,7 @@ unreachable() {
       ;;
   esac
   cat <<CHECKS
-Check on the Mac:
+If the Mac is awake and Herdr is connected, check on the Mac:
   1. The listener is running:
        launchctl print gui/\$(id -u)/dev.max.fwd-listener
      Install or restart it as described in ~/scripts/coder/README.md.
