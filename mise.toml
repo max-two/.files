@@ -69,12 +69,26 @@ domain="gui/$(id -u)"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 mkdir -p "$HOME/.local/state/fwd" "$HOME/Library/LaunchAgents"
 sed "s|__HOME__|$HOME|g" scripts/coder/fwd-listener.plist > "$plist"
-launchctl bootout "$domain/$label" 2>/dev/null || true
-# bootout finishes in the background; bootstrap right after it can still see the old job
-for attempt in 1 2 3 4 5; do
-  if launchctl bootstrap "$domain" "$plist" 2>/dev/null; then break; fi
-  [ "$attempt" -lt 5 ] || { echo "fwd-listener: launchctl bootstrap failed; is the old job still unloading?" >&2; exit 1; }
+# bootout returns before the old listener has exited, and bootstrap fails until launchd has
+# let go of the job. The listener takes up to ~10 s to stop (it finishes its 5 s accept wait
+# and closes its box connections); launchd SIGKILLs it after its 20 s exit timeout.
+if launchctl print "$domain/$label" >/dev/null 2>&1; then
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  for _ in $(seq 1 60); do
+    launchctl print "$domain/$label" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+fi
+for attempt in 1 2 3; do
+  if out=$(launchctl bootstrap "$domain" "$plist" 2>&1); then break; fi
+  if [ "$attempt" -eq 3 ]; then
+    echo "fwd-listener: launchctl bootstrap failed: $out" >&2
+    launchctl print "$domain/$label" 2>&1 | grep -E '^\\s*(state|pid|last exit code) ' >&2 || true
+    exit 1
+  fi
   sleep 1
 done
 launchctl print "$domain/$label" | grep -E '^\\s*(state|pid) ' || true
+sleep 3
+tail -n 3 "$HOME/.local/state/fwd/listener.log"
 """
