@@ -14,7 +14,7 @@ path=(
   "$HOME/.local/bin"                # mise itself
   "$HOME/.local/share/vite-plus/bin"(N)   # Vite+ (`vp`, work-repo-a's tooling CLI), when its installer has run
   /opt/homebrew/bin(N)              # Homebrew, macOS only; (N) drops the entry when absent
-  /home/linuxbrew/.linuxbrew/bin(N) # Homebrew's Linux prefix, Coder boxes only; mise pours brew: formulae (navi) there
+  /home/linuxbrew/.linuxbrew/bin(N) # Homebrew's Linux prefix, when present
   /home/linuxbrew/.linuxbrew/sbin(N)
   "$HOME"/scripts/*(N-/)            # this repo's scripts, one directory per tool
   $path

@@ -40,7 +40,7 @@ the repo. Tools are declared as `latest`; there is no lockfile, so each machine 
 | What is newer, then update | `mise outdated`, `mise up` |
 | Update one tool | `mise up <tool>` |
 | Update the zsh plugins | `mise bootstrap repos update` |
-| Update the casks and navi | `mise bootstrap packages upgrade` |
+| Update the casks | `mise bootstrap packages upgrade` |
 | Remove old tool versions | `mise prune` |
 | Update mise itself | `mise self-update` |
 
@@ -108,10 +108,6 @@ commands that print help or state on this machine:
   prints versions, each config file's path and whether it exists, and the terminal probe; `ya pkg`
   manages plugins. Inside yazi, `F1` or `~` opens the help menu. `yazi --help` and `ya env` need a
   TTY, so they fail from an agent shell.
-- **navi**: https://github.com/denisidoro/navi/tree/master/docs (cheat syntax under
-  `cheatsheet/syntax/`, config under `configuration/`). `navi info config-example` prints an
-  annotated example config, `navi info cheats-example` a sample cheat, and `navi info config-path`
-  and `navi info cheats-path` the locations it reads. `navi fn welcome` opens navi's own cheatsheet.
 - **revdiff**: README at https://github.com/umputun/revdiff (Config File, Themes, Key Bindings
   sections) and https://revdiff.com/docs.html. `revdiff --dump-config` prints the default config
   with every option commented, `--dump-keys` the effective keybindings, `--list-themes` the bundled

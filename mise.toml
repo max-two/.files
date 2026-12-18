@@ -14,7 +14,6 @@
 
 [dotfiles]
 "~/.config" = { source = ".config", mode = "symlink-each", manifest = "git" }
-"~/.local/share/navi/cheats" = { source = ".local/share/navi/cheats", mode = "symlink-each", manifest = "git" }
 "~/scripts" = { source = "scripts", mode = "symlink-each", manifest = "git" }
 "~/.zshenv" = ".zshenv"
 "~/.zprofile" = ".zprofile"
@@ -30,13 +29,10 @@
 "~/.local/share/zsh/plugins/zsh-completions" = { url = "https://github.com/zsh-users/zsh-completions.git" }
 "~/.local/share/zsh/plugins/zsh-autosuggestions" = { url = "https://github.com/zsh-users/zsh-autosuggestions.git" }
 
-# GUI apps, the font, navi, and zsh on Linux. mise pours Homebrew bottles and casks
-# itself (no `brew` needed) and leaves Homebrew-owned installs alone. Casks other
-# than fonts skip on Linux. navi is a formula, not a [tools] entry, because its
-# upstream releases (and so the aqua/ubi backends) have no macOS build. apt runs
-# through sudo, which a Coder box grants without a password.
+# GUI apps, the font, and zsh on Linux. mise pours Homebrew casks itself (no
+# `brew` needed) and leaves Homebrew-owned installs alone. Casks other than fonts
+# skip on Linux. apt runs through sudo, which a Coder box grants without a password.
 [bootstrap.packages]
-"brew:navi" = "latest"
 "apt:zsh" = { os = "linux" }
 "brew-cask:ghostty" = { os = "macos" }
 "brew-cask:obsidian" = { os = "macos" }

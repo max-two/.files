@@ -22,8 +22,8 @@ Two mise config files with different jobs:
   repo file. Every tool is declared as `latest` and there is deliberately **no lockfile**: each
   machine gets whatever `latest` is when it runs `mise install` or `mise up` (see Things to know).
 
-Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has three `symlink-each` entries
-(`~/.config`, `~/.local/share/navi/cheats`, `~/scripts`: real directories at the target, one link
+Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
+(`~/.config`, `~/scripts`: real directories at the target, one link
 per **git-tracked** file, untracked files ignored) plus one `symlink` entry per home-level file
 (`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
 
@@ -42,8 +42,7 @@ sections, everything else under "Tool docs and help".
 - **Herdr** — terminal workspace manager. Config `.config/herdr/config.toml` (defaults plus: an
   Everforest theme as `[theme.custom]` overrides, toasts via the terminal, worktrees under
   `~/code`, battery and clock in the tab bar, and prefix-free `ctrl`/`alt` chords for the daily
-  actions, kept alongside the `ctrl+b` defaults). Commands and help: see the README. Cheat:
-  `navi` → herdr.
+  actions, kept alongside the `ctrl+b` defaults). Commands and help: see the README.
 - **zsh** — `.zsh_path.zsh` builds PATH and is sourced by both `.zshenv` and `.zprofile`;
   `.zshrc` is interactive-only setup. Plugins are plain clones under
   `~/.local/share/zsh/plugins/`, sourced in this order: powerlevel10k (theme), fzf-tab (after
@@ -52,8 +51,6 @@ sections, everything else under "Tool docs and help".
 - **Ghostty** — `.config/ghostty/config.ghostty` (that filename is Ghostty's canonical one).
 - **Helix** — `.config/helix/`. `space e` opens yazi as a file chooser inside Helix.
 - **yazi** — `.config/yazi/`; its keymap calls the four scripts in `scripts/yazi/`.
-- **navi** — `.config/navi/config.yaml`, cheats in `.local/share/navi/cheats/`. Installed as a
-  `brew:` formula because upstream ships no macOS build.
 - **revdiff** — `.config/revdiff/` (config, keybindings, the `everforest` theme). revdiff writes its
   bundled themes and `history/` into that directory at runtime, which `symlink-each` tolerates.
 - **difftastic** — git's external diff via `.gitconfig`; `lg` and `shw` aliases re-enable it for
