@@ -21,9 +21,6 @@
 "~/.zshrc" = ".zshrc"
 "~/.zsh_path.zsh" = ".zsh_path.zsh"
 "~/.p10k.zsh" = ".p10k.zsh"
-# Linear rewrites this file when its settings change, so it is a copy, not a link.
-# The Linear desktop app is macOS-only.
-"~/.linear/coding-tools.json" = { source = ".linear/coding-tools.json", mode = "copy", variants = [{ os = "macos" }] }
 
 # zsh plugins, sourced explicitly from .zshrc. Refresh with `mise bootstrap repos update`.
 [bootstrap.repos]

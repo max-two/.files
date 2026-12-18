@@ -25,8 +25,7 @@ Two mise config files with different jobs:
 Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has three `symlink-each` entries
 (`~/.config`, `~/.local/share/navi/cheats`, `~/scripts`: real directories at the target, one link
 per **git-tracked** file, untracked files ignored) plus one `symlink` entry per home-level file
-(`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`) and one `copy`
-entry for `.linear/coding-tools.json`, which Linear rewrites.
+(`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
 
 Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv`, e.g. `NODE_AUTH_TOKEN`),
 `~/.localrc` (sourced by `.zshrc`), `~/.npmrc`, everything under `~/.claude/`, and Herdr's runtime
@@ -68,10 +67,8 @@ sections, everything else under "Tool docs and help".
   its worktree parent live on this machine, since the Mac has `~/code/<repo>/.bare` with sibling
   checkouts and a Coder box has Coder's clone at `~/<repo>`; scripts and skills call it instead of
   hardcoding paths), `herdr/spawn-session` (worktree, Herdr workspace, and a named Claude on a
-  branch, as one JSON-reporting command; the back half of Linear "Work on issue" and the
-  orchestrator's way of starting a session), `linear/linear-work` (Linear "Work on issue" on the
-  Mac → `spawn-session` on the box over ssh, prompt on stdin; `LINEAR_LOCAL=1` keeps the old
-  all-local flow), `herdr/worktree-remove` (fzf
+  branch, as one JSON-reporting command; the orchestrator's way of starting a session),
+  `herdr/worktree-remove` (fzf
   multi-select removal of worktrees across `~/code`, opened as a Herdr popup by Ctrl+Shift+d;
   renames each checkout aside and deletes it in the background because a work-repo-c checkout takes
   ~20 s to rm; never deletes branches), `yazi/*`.
@@ -137,12 +134,6 @@ sections, everything else under "Tool docs and help".
   sidebar runs `git worktree remove`; it never deletes the branch. The parent row's branch line
   shows the bare repo's `HEAD`; keep it pointed at the default branch
   (`git -C ~/code/<repo> symbolic-ref HEAD refs/heads/master`).
-- **Linear** launches `linear-work` with almost no PATH and no TTY; the script adds the mise shims
-  itself. It requires a working directory preselected on the issue (`LINEAR_WORK_DIR`, which must
-  be `~/code/<repo>` or inside it) and ssh access to the box (`LINEAR_REMOTE_HOST`, set in
-  `~/.localenv`), where `spawn-session` needs a running Herdr server; it notifies via Notification
-  Center and exits otherwise. Linear itself cannot run the script remotely: its terminal tools
-  are local-only, so the Mac forwards.
 - **`hx-open`** uses `herdr pane run`, so quitting Helix leaves a shell in that tab.
 - **Coder**: `install.sh` is the first script name `coder dotfiles` looks for; Coder runs it on
   every workspace start, from the clone at `~/.config/coderv2/dotfiles`, logging to
