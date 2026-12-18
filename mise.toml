@@ -10,7 +10,7 @@
 # discussion #11548). Daily-use mise settings and tools live in
 # .config/mise/config.toml, which this links to ~/.config/mise/config.toml.
 # Relative paths resolve from this file's directory, so the repo can live
-# anywhere (a Coder box clones it wherever `coder dotfiles` decides).
+# anywhere.
 
 [dotfiles]
 "~/.config" = { source = ".config", mode = "symlink-each", manifest = "git" }
@@ -31,7 +31,7 @@
 
 # GUI apps, the font, and zsh on Linux. mise pours Homebrew casks itself (no
 # `brew` needed) and leaves Homebrew-owned installs alone. Casks other than fonts
-# skip on Linux. apt runs through sudo, which a Coder box grants without a password.
+# skip on Linux. apt runs through sudo.
 [bootstrap.packages]
 "apt:zsh" = { os = "linux" }
 "brew-cask:ghostty" = { os = "macos" }

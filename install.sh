@@ -1,22 +1,20 @@
 #!/usr/bin/env sh
-# New-machine entry point (macOS or a Coder Linux box). `coder dotfiles <repo>`
-# runs the first of install.sh, install, bootstrap.sh, ... that it finds, so this
-# name is what Coder's dotfiles module picks up. Everything else is declared in
-# mise.toml; this only gets mise onto the machine and applies that config.
+# New-machine entry point, macOS or Linux. Dotfiles managers that run a repo's
+# installer look for this name first. Everything else is declared in mise.toml;
+# this only gets mise onto the machine and applies that config.
 set -eu
 cd "$(dirname "$0")"
 
-# Always our own mise, not the one a Coder box ships: older templates have an apt
-# mise (/usr/bin/mise) too old to parse mise.toml, the current one a root-owned
-# /usr/local/bin/mise that reads it fine but only updates when the template does.
+# Always our own mise in ~/.local/bin, not one the machine ships: a system mise can
+# be too old to read mise.toml, or root-owned and pinned to whatever the machine's
+# administrator last installed.
 if [ ! -x "$HOME/.local/bin/mise" ]; then
   curl -fsSL https://mise.run | sh
 fi
 export PATH="$HOME/.local/bin:$PATH"
 
 mise trust
-# A Coder box from the current template has a system config in /etc/mise, which the template
-# applies as root on every start. Hide it here, or this user-level bootstrap tries to apply it
-# too (root-only hooks, apt installs). MISE_IGNORED_CONFIG_PATHS is not enough: mise 2026.11
-# still reads ignored files for its bootstrap history and then fails on them as untrusted.
+# A system-wide mise config (/etc/mise) is the machine administrator's and can hold
+# root-only steps that a user-level bootstrap cannot apply. This bootstrap applies
+# only this repo's config.
 MISE_SYSTEM_CONFIG_DIR=/nonexistent mise bootstrap --yes

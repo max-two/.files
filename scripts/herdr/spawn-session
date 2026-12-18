@@ -66,10 +66,7 @@ set -uo pipefail
 export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
-# repo-root is a sibling script: scripts/git/repo-root in the repo and
-# ~/scripts/git/repo-root once linked. Fall back to PATH.
-repo_root_bin="$script_dir/../git/repo-root"
-[ -x "$repo_root_bin" ] || repo_root_bin="repo-root"
+repo_root_bin="repo-root"   # on PATH
 
 errfile=$(mktemp "${TMPDIR:-/tmp}/spawn-session.XXXXXX")
 trap 'rm -f "$errfile"' EXIT

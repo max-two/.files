@@ -1,11 +1,10 @@
 # Shared by the yazi scripts in this directory, which source it with
 #   . "$(dirname "$0")/_lib.sh"
 # It covers the two things that differ per machine: the clipboard and the
-# browser. macOS has pbcopy and open. A Coder box has no clipboard tool and no
-# browser, and Herdr (0.9.5) offers no clipboard or open-URL command, so the
+# browser. macOS has pbcopy and open. A remote Linux box has neither, so the
 # clipboard is reached through the terminal: an OSC 52 escape written to
-# /dev/tty, which the terminal (through Herdr and SSH) applies to the Mac's
-# clipboard. A URL is copied the same way and printed, for a Ctrl+click in Herdr.
+# /dev/tty, which the terminal at the other end of the SSH session applies to
+# its own clipboard. A URL is copied the same way and printed, for a Ctrl+click.
 
 case "$(uname -s)" in
   Darwin) _yazi_on_mac=1 ;;
