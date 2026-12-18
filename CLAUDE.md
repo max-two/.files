@@ -51,8 +51,6 @@ sections, everything else under "Tool docs and help".
 - **Ghostty** — `.config/ghostty/config.ghostty` (that filename is Ghostty's canonical one).
 - **Helix** — `.config/helix/`. `space e` opens yazi as a file chooser inside Helix.
 - **yazi** — `.config/yazi/`; its keymap calls the four scripts in `scripts/yazi/`.
-- **revdiff** — `.config/revdiff/` (config, keybindings, the `everforest` theme). revdiff writes its
-  bundled themes and `history/` into that directory at runtime, which `symlink-each` tolerates.
 - **difftastic** — git's external diff via `.gitconfig`; `lg` and `shw` aliases re-enable it for
   `log -p` and `show`. Opt out per command with `--no-ext-diff`.
 - **git** — `.config/git/config` (git's XDG location, not `~/.gitconfig`; see Coder below);
@@ -107,7 +105,7 @@ sections, everything else under "Tool docs and help".
   declared tool through `package.json` (work-repo-a's `pnpm`) rewrote the global lock entry for that
   tool every time, turning a committed file into churn. mise's default (no lockfile) avoids the
   whole class: `mise up` updates in place and nothing needs committing.
-- **Backends**: `ubi:` is deprecated in mise; use `github:owner/repo` (revdiff does).
+- **Backends**: `ubi:` is deprecated in mise; use `github:owner/repo`.
 - **mise inside Claude Code's sandboxed Bash tool.** Any mise command that needs the network
   (installs, version resolution, `mise up`) fails there with TLS certificate errors from the
   sandbox proxy. That is the sandbox, not mise; the machine-local `sandbox.excludedCommands`

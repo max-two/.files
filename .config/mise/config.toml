@@ -39,8 +39,7 @@ marksman = "latest"
 "npm:pyright" = "latest"
 "npm:typescript-language-server" = "latest"
 
-# review, agents, extraction
-"github:umputun/revdiff" = "latest"
+# agents, extraction
 "npm:greptile" = "latest"
 agent-browser = "latest"
 "npm:defuddle" = "latest"

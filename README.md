@@ -108,10 +108,6 @@ commands that print help or state on this machine:
   prints versions, each config file's path and whether it exists, and the terminal probe; `ya pkg`
   manages plugins. Inside yazi, `F1` or `~` opens the help menu. `yazi --help` and `ya env` need a
   TTY, so they fail from an agent shell.
-- **revdiff**: README at https://github.com/umputun/revdiff (Config File, Themes, Key Bindings
-  sections) and https://revdiff.com/docs.html. `revdiff --dump-config` prints the default config
-  with every option commented, `--dump-keys` the effective keybindings, `--list-themes` the bundled
-  themes. Inside revdiff, `?` toggles the help overlay and `T` picks a theme.
 - **difftastic**: https://difftastic.wilfred.me.uk/ (git setup: `git.html`). `difft --help` lists
   the options with their `DFT_*` environment variables; `difft --list-languages` the languages and
   their globs.
