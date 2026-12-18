@@ -1,36 +1,36 @@
 # Dotfiles
 
-Max's dotfiles for macOS and Coder Linux boxes. Managed by **mise**; terminal workspaces by **Herdr**.
+Max's dotfiles for macOS and Linux. Managed by **mise**; terminal workspaces by **Herdr**.
 The repo root mirrors `~`. Read a tool's docs before changing its config; do not guess option names.
 
 The README holds the operational how-to (daily commands, adding things, where to look when
-something is off); this file holds the design and the gotchas. Both load together:
-
-@README.md
+something is off). This file holds the design and the gotchas.
 
 ## How it fits together
 
 Two mise config files with different jobs:
 
 - `mise.toml` (repo root) is the **bootstrap project**. It declares the dotfile links, the zsh
-  plugin clones (`[bootstrap.repos]`), the Homebrew casks and formulae mise pours itself
+  plugin clones (`[bootstrap.repos]`), the Homebrew casks mise pours itself and zsh on Linux
   (`[bootstrap.packages]`), and a `bootstrap` task that writes shell completions to `~/.zfunc`.
-  Run it from the repo directory: `mise trust && mise bootstrap`, or `./install.sh`. On a box from
-  the current Coder template, a plain `mise bootstrap` fails; see Coder under Things to know.
+  Run it from the repo directory: `mise trust && mise bootstrap`, or `./install.sh`, which also
+  installs mise when it is missing and keeps a system-wide mise config out of the run (see
+  `install.sh` under Things to know).
 - `.config/mise/config.toml` is the **global config**: every tool and mise setting that applies
   everywhere. The bootstrap links it to `~/.config/mise/config.toml`, so `mise use -g` edits the
   repo file. Every tool is declared as `latest` and there is deliberately **no lockfile**: each
   machine gets whatever `latest` is when it runs `mise install` or `mise up` (see Things to know).
 
 Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
-(`~/.config`, `~/scripts`: real directories at the target, one link
-per **git-tracked** file, untracked files ignored) plus one `symlink` entry per home-level file
-(`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
+(`~/.config` and `~/scripts`: real directories at the target, one link per **git-tracked** file,
+untracked files ignored) plus one `symlink` entry per home-level file (`.zshenv`, `.zprofile`,
+`.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
 
-Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv`, e.g. `NODE_AUTH_TOKEN`),
-`~/.localrc` (sourced by `.zshrc`), `~/.npmrc`, everything under `~/.claude/`, and Herdr's runtime
-files in `~/.config/herdr/` (socket, logs, `session.json`). The repo's own `.claude/` directory is
-Claude Code's project state and is gitignored.
+Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv` for every zsh, e.g.
+`NODE_AUTH_TOKEN`), `~/.localrc` (sourced by `.zshrc` in interactive shells, after the plugins
+and `mise activate`), `~/.npmrc`, everything under `~/.claude/`, and Herdr's runtime files in
+`~/.config/herdr/` (socket, logs, `session.json`). The repo's own `.claude/` directory is Claude
+Code's project state and is gitignored.
 
 ## Tools
 
@@ -38,11 +38,11 @@ Docs links and the help commands for every tool are in the README: mise and Herd
 sections, everything else under "Tool docs and help".
 
 - **mise** — tools, env, machine bootstrap, dotfiles. Installed from `mise.run` to
-  `~/.local/bin/mise`. Commands and help: see the README.
+  `~/.local/bin/mise`.
 - **Herdr** — terminal workspace manager. Config `.config/herdr/config.toml` (defaults plus: an
   Everforest theme as `[theme.custom]` overrides, toasts via the terminal, worktrees under
   `~/code`, battery and clock in the tab bar, and prefix-free `ctrl`/`alt` chords for the daily
-  actions, kept alongside the `ctrl+b` defaults). Commands and help: see the README.
+  actions, kept alongside the `ctrl+b` defaults).
 - **zsh** — `.zsh_path.zsh` builds PATH and is sourced by both `.zshenv` and `.zprofile`;
   `.zshrc` is interactive-only setup. Plugins are plain clones under
   `~/.local/share/zsh/plugins/`, sourced in this order: powerlevel10k (theme), fzf-tab (after
@@ -51,22 +51,19 @@ sections, everything else under "Tool docs and help".
 - **Ghostty** — `.config/ghostty/config.ghostty` (that filename is Ghostty's canonical one).
 - **Helix** — `.config/helix/`. `space e` opens yazi as a file chooser inside Helix.
 - **yazi** — `.config/yazi/`; its keymap calls the four scripts in `scripts/yazi/`.
-- **difftastic** — git's external diff via `.gitconfig`; `lg` and `shw` aliases re-enable it for
-  `log -p` and `show`. Opt out per command with `--no-ext-diff`.
-- **git** — `.config/git/config` (git's XDG location, not `~/.gitconfig`; see Coder below);
-  global excludes in `.config/git/ignore` (`*.local`, `*.local.*`).
+- **difftastic** — git's external diff; `lg` and `shw` aliases re-enable it for `log -p` and
+  `show`. Opt out per command with `--no-ext-diff`.
+- **git** — `.config/git/config`, git's XDG location; global excludes in `.config/git/ignore`
+  (`*.local`, `*.local.*`).
 - **Scripts** (`scripts/`): `battery/battery-status` (plain text for Herdr's tab bar),
   `claude/statusline.sh` (Claude Code status line; wired by the machine-local
   `~/.claude/settings.json`), `helix/hx-open` (dev servers' "open in editor" → Helix in a new Herdr
-  tab; `.zshrc` exports it as `LAUNCH_EDITOR`), `git/repo-root` (where a repo's main checkout and
-  its worktree parent live on this machine, since the Mac has `~/code/<repo>/.bare` with sibling
-  checkouts and a Coder box has Coder's clone at `~/<repo>`; scripts and skills call it instead of
-  hardcoding paths), `herdr/spawn-session` (worktree, Herdr workspace, and a named Claude on a
-  branch, as one JSON-reporting command; the orchestrator's way of starting a session),
-  `herdr/worktree-remove` (fzf
+  tab; `.zshrc` exports it as `LAUNCH_EDITOR`), `herdr/spawn-session` (worktree, Herdr workspace,
+  and a named Claude on a branch, as one JSON-reporting command), `herdr/worktree-remove` (fzf
   multi-select removal of worktrees across `~/code`, opened as a Herdr popup by Ctrl+Shift+d;
-  renames each checkout aside and deletes it in the background because a work-repo-c checkout takes
-  ~20 s to rm; never deletes branches), `yazi/*`.
+  renames each checkout aside and deletes it in the background because a large checkout takes
+  a while to rm; never deletes branches), `yazi/*` (copy a file's relative path or GitHub link,
+  open it on GitHub; the clipboard goes through pbcopy on macOS and an OSC 52 escape elsewhere).
 
 ## Things to know
 
@@ -81,12 +78,11 @@ sections, everything else under "Tool docs and help".
   shells only, which swaps shims for real tool paths at every prompt. Programs started from that
   shell inherit those paths, pinned to the directory they started in, and Claude Code runs every
   command with the PATH it started with: hence no global yarn or pnpm ("Project pins" below).
-  `.zprofile` re-sources the PATH file because macOS
-  `/etc/zprofile` runs `path_helper` after `.zshenv` and reorders PATH; Herdr starts login shells,
-  so every pane passes through it. Herdr's own custom-command keybinds never see the zsh files:
-  `type = "shell"` runs via `/bin/sh -lc` (reads `~/.profile`), `pane` and `popup` via a
-  non-login `/bin/sh -c` from the focused pane's directory, so scripts they launch set PATH
-  themselves.
+  `.zprofile` re-sources the PATH file because macOS `/etc/zprofile` runs `path_helper` after
+  `.zshenv` and reorders PATH; Herdr starts login shells, so every pane passes through it. Herdr's
+  own custom-command keybinds never see the zsh files: `type = "shell"` runs via `/bin/sh -lc`
+  (reads `~/.profile`), `pane` and `popup` via a non-login `/bin/sh -c` from the focused pane's
+  directory, so scripts they launch set PATH themselves.
 - **Aliases and zoxide are interactive-only.** Claude Code's Bash tool sources a non-interactive
   snapshot of `.zshrc`; unguarded aliases (`ls` → `eza`) break tools there, and zoxide's `cd` would
   record every agent directory change.
@@ -101,15 +97,23 @@ sections, everything else under "Tool docs and help".
 - **Python**: `uv` is the tool; `python.uv_venv_auto = "source"` activates a uv project's `.venv`
   when entering it (needs `uv.lock`; needs `mise activate`, not shims).
 - **No lockfile, on purpose.** `lockfile = true` was tried and dropped: with the global config
-  linked from this repo, an explicit `mise install` run inside a work repo that pins a globally
-  declared tool through `package.json` (work-repo-a's `pnpm`) rewrote the global lock entry for that
-  tool every time, turning a committed file into churn. mise's default (no lockfile) avoids the
-  whole class: `mise up` updates in place and nothing needs committing.
+  linked from this repo, an explicit `mise install` run inside a repo that pins a globally declared
+  tool through `package.json` rewrote the global lock entry for that tool every time, turning a
+  committed file into churn. mise's default (no lockfile) avoids the whole class: `mise up` updates
+  in place and nothing needs committing.
 - **Backends**: `ubi:` is deprecated in mise; use `github:owner/repo`.
 - **mise inside Claude Code's sandboxed Bash tool.** Any mise command that needs the network
   (installs, version resolution, `mise up`) fails there with TLS certificate errors from the
   sandbox proxy. That is the sandbox, not mise; the machine-local `sandbox.excludedCommands`
   runs plain `mise` commands outside it.
+- **`install.sh` on Linux.** It installs its own mise to `~/.local/bin` rather than use one the
+  machine ships, which can be too old to read `mise.toml` or root-owned and pinned. It runs the
+  bootstrap with `MISE_SYSTEM_CONFIG_DIR=/nonexistent`: a system-wide mise config in `/etc/mise`
+  is the machine administrator's and can hold root-only steps, and this bootstrap applies only
+  this repo's config. Put the same prefix on any `mise bootstrap` you run by hand on such a
+  machine. Casks other than fonts skip on Linux automatically.
+- **GitHub rate limits.** mise's GitHub-release downloads can hit API rate limits on a shared
+  network; set `MISE_GITHUB_TOKEN` in `~/.localenv` there.
 - **Herdr's Claude integration is machine-local.** `herdr integration install claude` writes
   `~/.claude/hooks/herdr-agent-state.sh` and a `SessionStart` hook into `~/.claude/settings.json`.
   It reports the session id for `claude --resume` after a Herdr restart; Claude's working/blocked
@@ -130,19 +134,3 @@ sections, everything else under "Tool docs and help".
   shows the bare repo's `HEAD`; keep it pointed at the default branch
   (`git -C ~/code/<repo> symbolic-ref HEAD refs/heads/master`).
 - **`hx-open`** uses `herdr pane run`, so quitting Helix leaves a shell in that tab.
-- **Coder**: `install.sh` is the first script name `coder dotfiles` looks for; Coder runs it on
-  every workspace start, from the clone at `~/.config/coderv2/dotfiles`, logging to
-  `~/.dotfiles.log`. It installs its own mise rather than use the box's: older boxes have an apt
-  mise (2026.8.2) too old to parse `mise.toml`, and the current template pins a root-owned mise
-  (2026.10.15 in November 2026) that reads it fine but only changes version when the template
-  does. Workspaces from the current template also have a system mise config in
-  `/etc/mise`, which the template applies as root at every start and mise loads for every
-  user. A plain `mise bootstrap` there tries to apply it as well (apt packages, the docker
-  service, root-only `final` hooks) and fails. `install.sh` hides it from its bootstrap with
-  `MISE_SYSTEM_CONFIG_DIR=/nonexistent`; put the same prefix on any `mise bootstrap` command you
-  run by hand there. `MISE_IGNORED_CONFIG_PATHS=/etc/mise` is not enough as of mise 2026.11.4:
-  the bootstrap still reads the ignored file for its history and fails on it as untrusted.
-  Coder writes work identity and commit signing into a real `~/.gitconfig` at
-  every start, which is why git config lives in `~/.config/git/config`: git reads it first,
-  so Coder's keys win. Casks other than fonts skip on Linux automatically. GitHub-release downloads can hit API rate limits on shared
-  boxes; set `MISE_GITHUB_TOKEN` in `~/.localenv` there.

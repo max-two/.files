@@ -1,8 +1,8 @@
 # Dotfiles
 
-Personal configuration for macOS and Coder Linux boxes, managed with [mise](https://mise.jdx.dev).
-The repo root mirrors `~`; mise links the files into place, installs the tools, and clones
-the zsh plugins. Terminal workspaces are [Herdr](https://herdr.dev).
+Personal configuration for macOS and Linux, managed with [mise](https://mise.jdx.dev). The repo
+root mirrors `~`; mise links the files into place, installs the tools, and clones the zsh plugins.
+Terminal workspaces are [Herdr](https://herdr.dev).
 
 ## New machine
 
@@ -11,8 +11,7 @@ git clone git@github.com:max-two/.files.git ~/code/.files
 ~/code/.files/install.sh
 ```
 
-`install.sh` installs mise if needed, trusts the config, and runs `mise bootstrap`. On a
-Coder workspace the dotfiles module runs it automatically (`coder dotfiles <repo>`).
+`install.sh` installs mise if needed, trusts the config, and runs `mise bootstrap`.
 
 Then, once per machine:
 
@@ -35,7 +34,7 @@ the repo. Tools are declared as `latest`; there is no lockfile, so each machine 
 | See the diff a link or copy would make | `mise dot diff` |
 | Link newly added files | `git add <file>` then `mise dot apply` |
 | Preview any change before applying | `mise bootstrap --dry-run` |
-| Reapply everything | `mise bootstrap`; on a Coder box, `./install.sh` (see Coder in `CLAUDE.md`) |
+| Reapply everything | `mise bootstrap`, or `./install.sh` (see `install.sh` in `CLAUDE.md` for Linux) |
 | What is installed, and what a directory resolves to | `mise ls`, `mise ls --current` |
 | What is newer, then update | `mise outdated`, `mise up` |
 | Update one tool | `mise up <tool>` |
