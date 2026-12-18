@@ -25,8 +25,7 @@ Two mise config files with different jobs:
 Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
 (`~/.config`, `~/scripts`: real directories at the target, one link
 per **git-tracked** file, untracked files ignored) plus one `symlink` entry per home-level file
-(`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`, and on Linux `.bashrc`, which hands
-interactive bash sessions to zsh where bash stays the login shell).
+(`.zshenv`, `.zprofile`, `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
 
 Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv`, e.g. `NODE_AUTH_TOKEN`),
 `~/.localrc` (sourced by `.zshrc`), `~/.npmrc`, everything under `~/.claude/`, and Herdr's runtime

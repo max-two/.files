@@ -15,12 +15,6 @@ fi
 export PATH="$HOME/.local/bin:$PATH"
 
 mise trust
-# Ubuntu seeds every home with a stock ~/.bashrc, and mise will not replace a real file
-# with a link. Keep the stock file beside the link, once.
-if [ "$(uname -s)" = Linux ] && [ -f "$HOME/.bashrc" ] && [ ! -L "$HOME/.bashrc" ]; then
-  mv "$HOME/.bashrc" "$HOME/.bashrc.skel"
-fi
-
 # A Coder box from the current template has a system config in /etc/mise, which the template
 # applies as root on every start. Hide it here, or this user-level bootstrap tries to apply it
 # too (root-only hooks, apt installs). MISE_IGNORED_CONFIG_PATHS is not enough: mise 2026.11

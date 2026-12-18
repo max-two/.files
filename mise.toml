@@ -20,9 +20,6 @@
 "~/.zshrc" = ".zshrc"
 "~/.zsh_path.zsh" = ".zsh_path.zsh"
 "~/.p10k.zsh" = ".p10k.zsh"
-# On a Linux box bash is the login shell and only root can change it; this file hands
-# interactive bash sessions to zsh. macOS logs straight into zsh and skips it.
-"~/.bashrc" = { source = ".bashrc", mode = "symlink", variants = [{ os = "linux" }] }
 
 # zsh plugins, sourced explicitly from .zshrc. Refresh with `mise bootstrap repos update`.
 [bootstrap.repos]
