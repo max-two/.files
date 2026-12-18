@@ -61,7 +61,6 @@ sections, everything else under "Tool docs and help".
   `log -p` and `show`. Opt out per command with `--no-ext-diff`.
 - **git** — `.config/git/config` (git's XDG location, not `~/.gitconfig`; see Coder below);
   global excludes in `.config/git/ignore` (`*.local`, `*.local.*`).
-- **OpenCode** — `.config/opencode/`, carried over as-is.
 - **Scripts** (`scripts/`): `battery/battery-status` (plain text for Herdr's tab bar),
   `claude/statusline.sh` (Claude Code status line; wired by the machine-local
   `~/.claude/settings.json`), `helix/hx-open` (dev servers' "open in editor" → Helix in a new Herdr

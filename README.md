@@ -119,9 +119,6 @@ commands that print help or state on this machine:
 - **difftastic**: https://difftastic.wilfred.me.uk/ (git setup: `git.html`). `difft --help` lists
   the options with their `DFT_*` environment variables; `difft --list-languages` the languages and
   their globs.
-- **OpenCode**: https://opencode.ai/docs/ and https://opencode.ai/docs/config/; the config schema is
-  https://opencode.ai/config.json. `opencode debug config` prints the resolved configuration and
-  `opencode debug paths` the directories it uses.
 - **Powerlevel10k**: `p10k help` lists `configure`, `reload`, `segment`, and `display`;
   `p10k help <command>` explains each. README (Configuration, FAQ):
   https://github.com/romkatv/powerlevel10k, also in the clone.

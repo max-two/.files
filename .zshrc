@@ -16,7 +16,6 @@ source "$ZSH_PLUGINS/powerlevel10k/powerlevel10k.zsh-theme"
 # ── Environment ─────────────────────────────────────────────────────────────
 export EDITOR=hx
 export MANPAGER="sh -c 'col -bx | bat -l man -p'"   # colored man pages via bat
-export OPENCODE_ENABLE_EXA=1                          # OpenCode: enable the web-search tool (Exa)
 
 # "Open in editor" from dev servers (Storybook, Vite) goes through the launch-editor
 # package, which prefers a running GUI editor over $EDITOR. Only these two variables
