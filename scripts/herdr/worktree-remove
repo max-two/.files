@@ -17,7 +17,7 @@
 # checkout with modified or untracked files prompts, per worktree, before it is
 # discarded. Branches are never deleted.
 #
-# Deleting the files is the slow part: a work-repo-c checkout is ~200k files and takes
+# Deleting the files is the slow part: a large checkout is ~200k files and takes
 # about 20 s to rm, which is what `git worktree remove` spends its time on. So
 # each checkout is renamed to ~/code/<repo>/.wt-removing.<name>.<pid> (instant
 # on the same volume), git drops the now-missing worktree, the Herdr workspace is
