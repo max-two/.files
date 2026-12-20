@@ -17,9 +17,6 @@ auto = true
 node = "lts"
 uv = "latest"
 
-# terminal workspace manager
-herdr = "latest"
-
 # everyday CLIs
 gh = "latest"
 bat = "latest"

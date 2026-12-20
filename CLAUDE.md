@@ -1,6 +1,6 @@
 # Dotfiles
 
-Max's dotfiles for macOS and Linux. Managed by **mise**; terminal workspaces by **Herdr**.
+Max's dotfiles for macOS and Linux. Managed by **mise**.
 The repo root mirrors `~`. Read a tool's docs before changing its config; do not guess option names.
 
 The README holds the operational how-to (daily commands, adding things, where to look when
@@ -28,21 +28,16 @@ untracked files ignored) plus one `symlink` entry per home-level file (`.zshenv`
 
 Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv` for every zsh, e.g.
 `NODE_AUTH_TOKEN`), `~/.localrc` (sourced by `.zshrc` in interactive shells, after the plugins
-and `mise activate`), `~/.npmrc`, everything under `~/.claude/`, and Herdr's runtime files in
-`~/.config/herdr/` (socket, logs, `session.json`). The repo's own `.claude/` directory is Claude
-Code's project state and is gitignored.
+and `mise activate`), `~/.npmrc`, and everything under `~/.claude/`. The repo's own `.claude/`
+directory is Claude Code's project state and is gitignored.
 
 ## Tools
 
-Docs links and the help commands for every tool are in the README: mise and Herdr under their own
-sections, everything else under "Tool docs and help".
+Docs links and the help commands for every tool are in the README: mise under its own section,
+everything else under "Tool docs and help".
 
 - **mise** — tools, env, machine bootstrap, dotfiles. Installed from `mise.run` to
   `~/.local/bin/mise`.
-- **Herdr** — terminal workspace manager. Config `.config/herdr/config.toml` (defaults plus: an
-  Everforest theme as `[theme.custom]` overrides, toasts via the terminal, worktrees under
-  `~/code`, battery and clock in the tab bar, and prefix-free `ctrl`/`alt` chords for the daily
-  actions, kept alongside the `ctrl+b` defaults).
 - **zsh** — `.zsh_path.zsh` builds PATH and is sourced by both `.zshenv` and `.zprofile`;
   `.zshrc` is interactive-only setup. Plugins are plain clones under
   `~/.local/share/zsh/plugins/`, sourced in this order: powerlevel10k (theme), fzf-tab (after
@@ -55,14 +50,8 @@ sections, everything else under "Tool docs and help".
   `show`. Opt out per command with `--no-ext-diff`.
 - **git** — `.config/git/config`, git's XDG location; global excludes in `.config/git/ignore`
   (`*.local`, `*.local.*`).
-- **Scripts** (`scripts/`): `battery/battery-status` (plain text for Herdr's tab bar),
-  `claude/statusline.sh` (Claude Code status line; wired by the machine-local
-  `~/.claude/settings.json`), `helix/hx-open` (dev servers' "open in editor" → Helix in a new Herdr
-  tab; `.zshrc` exports it as `LAUNCH_EDITOR`), `herdr/spawn-session` (worktree, Herdr workspace,
-  and a named Claude on a branch, as one JSON-reporting command), `herdr/worktree-remove` (fzf
-  multi-select removal of worktrees across `~/code`, opened as a Herdr popup by Ctrl+Shift+d;
-  renames each checkout aside and deletes it in the background because a large checkout takes
-  a while to rm; never deletes branches), `yazi/*` (copy a file's relative path or GitHub link,
+- **Scripts** (`scripts/`): `claude/statusline.sh` (Claude Code status line; wired by the
+  machine-local `~/.claude/settings.json`), `yazi/*` (copy a file's relative path or GitHub link,
   open it on GitHub; the clipboard goes through pbcopy on macOS and an OSC 52 escape elsewhere).
 
 ## Things to know
@@ -79,10 +68,8 @@ sections, everything else under "Tool docs and help".
   shell inherit those paths, pinned to the directory they started in, and Claude Code runs every
   command with the PATH it started with: hence no global yarn or pnpm ("Project pins" below).
   `.zprofile` re-sources the PATH file because macOS `/etc/zprofile` runs `path_helper` after
-  `.zshenv` and reorders PATH; Herdr starts login shells, so every pane passes through it. Herdr's
-  own custom-command keybinds never see the zsh files: `type = "shell"` runs via `/bin/sh -lc`
-  (reads `~/.profile`), `pane` and `popup` via a non-login `/bin/sh -c` from the focused pane's
-  directory, so scripts they launch set PATH themselves.
+  `.zshenv` and reorders PATH; terminal windows on macOS are login shells, so every new one passes
+  through it.
 - **Aliases and zoxide are interactive-only.** Claude Code's Bash tool sources a non-interactive
   snapshot of `.zshrc`; unguarded aliases (`ls` → `eza`) break tools there, and zoxide's `cd` would
   record every agent directory change.
@@ -114,23 +101,3 @@ sections, everything else under "Tool docs and help".
   machine. Casks other than fonts skip on Linux automatically.
 - **GitHub rate limits.** mise's GitHub-release downloads can hit API rate limits on a shared
   network; set `MISE_GITHUB_TOKEN` in `~/.localenv` there.
-- **Herdr's Claude integration is machine-local.** `herdr integration install claude` writes
-  `~/.claude/hooks/herdr-agent-state.sh` and a `SessionStart` hook into `~/.claude/settings.json`.
-  It reports the session id for `claude --resume` after a Herdr restart; Claude's working/blocked
-  state still comes from Herdr's screen detection. After a Herdr upgrade, an "update" banner that
-  survives `herdr server stop` usually means this hook is outdated, not the binary: check with
-  `herdr integration status` and rerun the install command. `herdr status` shows
-  `server_binary_stale` for the binary case.
-- **First apply on a machine where Herdr already ran**: onboarding writes a plain
-  `~/.config/herdr/config.toml`, and mise refuses to replace a real file with a link. Delete that
-  file, then `mise dot apply`.
-- **Herdr worktrees and the bare-repo layout.** Repos live as `~/code/<repo>/.bare` plus sibling
-  checkouts. Open `~/code/<repo>` itself (the folder holding `.bare`) as the workspace: that is the
-  repo's **parent** row, the only place New worktree and Open worktree work (`worktree create`
-  from a checkout fails with `linked_worktree_source`). Checkouts group under it as children.
-  Herdr resolves the repo name from the common git dir, so `[worktrees] directory = "~/code"`
-  creates `~/code/<repo>/<branch-slug>`, the same sibling layout. Delete worktree checkout in the
-  sidebar runs `git worktree remove`; it never deletes the branch. The parent row's branch line
-  shows the bare repo's `HEAD`; keep it pointed at the default branch
-  (`git -C ~/code/<repo> symbolic-ref HEAD refs/heads/master`).
-- **`hx-open`** uses `herdr pane run`, so quitting Helix leaves a shell in that tab.

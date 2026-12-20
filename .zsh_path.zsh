@@ -3,8 +3,8 @@
 # directories to the front, so login shells re-source this to restore the order.
 #
 # mise owns tool paths: `mise activate` in .zshrc for interactive shells, and the
-# shim directory below for everything else (scripts, agent shells, Herdr command
-# panes). The static export is mise's documented no-fork alternative to
+# shim directory below for everything else (scripts, agent shells). The static
+# export is mise's documented no-fork alternative to
 # `mise activate --shims`. The remaining entries are the directories mise does not
 # manage. `typeset -U` keeps only the first occurrence of each entry, which is what
 # forces our order ahead of path_helper's.

@@ -2,7 +2,6 @@
 
 Personal configuration for macOS and Linux, managed with [mise](https://mise.jdx.dev). The repo
 root mirrors `~`; mise links the files into place, installs the tools, and clones the zsh plugins.
-Terminal workspaces are [Herdr](https://herdr.dev).
 
 ## New machine
 
@@ -13,10 +12,8 @@ git clone git@github.com:max-two/.files.git ~/code/.files
 
 `install.sh` installs mise if needed, trusts the config, and runs `mise bootstrap`.
 
-Then, once per machine:
-
-- `~/.claude/settings.json`: set `statusLine.command` to `bash ~/scripts/claude/statusline.sh`.
-- `herdr integration install claude` for Claude session restore across Herdr restarts.
+Then, once per machine, set `statusLine.command` in `~/.claude/settings.json` to
+`bash ~/scripts/claude/statusline.sh`.
 
 ## Using mise
 
@@ -43,9 +40,8 @@ the repo. Tools are declared as `latest`; there is no lockfile, so each machine 
 | Remove old tool versions | `mise prune` |
 | Update mise itself | `mise self-update` |
 
-After updating herdr: `herdr server stop`, then `herdr`, because the running server keeps the
-old binary. Unattended runs take `--yes`. A fresh clone or a moved config needs `mise trust`
-before anything else will read it.
+Unattended runs take `--yes`. A fresh clone or a moved config needs `mise trust` before anything
+else will read it.
 
 ### Adding things
 
@@ -72,25 +68,10 @@ before anything else will read it.
   https://mise.jdx.dev are also plain markdown in the `docs/` directory of
   https://github.com/jdx/mise, which is handier to grep.
 
-## Using Herdr
-
-Config is `.config/herdr/config.toml`, defaults plus a few lines. `herdr --default-config` prints
-every option with its default; `herdr server reload-config` applies edits to the running server.
-
-- `herdr <group>` (for example `herdr worktree`, `herdr agent`, `herdr pane`) prints that group's
-  usage. `herdr <subcommand> --help` only prints the top-level banner.
-- `herdr status` shows client and server versions and whether a restart is needed.
-- `herdr config check` validates the config file.
-- `herdr agent explain <pane-id>` says why a pane shows the state it does.
-- `herdr integration status` shows installed agent hooks; an "update" banner that survives a
-  server restart usually means the Claude hook is outdated, not the binary.
-- Logs: `~/.config/herdr/herdr-server.log` and `herdr-client.log`.
-- Docs: https://herdr.dev/docs/. For an agent helping with Herdr: https://herdr.dev/agent-guide.md.
-
 ## Tool docs and help
 
-mise and Herdr have their own sections above. For everything else, the official docs and the
-commands that print help or state on this machine:
+mise has its own section above. For everything else, the official docs and the commands that
+print help or state on this machine:
 
 - **Ghostty**: https://ghostty.org/docs, config reference at
   https://ghostty.org/docs/config/reference. The same reference ships in the app as
