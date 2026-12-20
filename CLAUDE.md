@@ -21,7 +21,7 @@ Two mise config files with different jobs:
   repo file. Every tool is declared as `latest` and there is deliberately **no lockfile**: each
   machine gets whatever `latest` is when it runs `mise install` or `mise up` (see Things to know).
 
-Dotfiles are linked by mise, not Stow. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
+mise links the dotfiles. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
 (`~/.config` and `~/scripts`: real directories at the target, one link per **git-tracked** file,
 untracked files ignored) plus one `symlink` entry per home-level file (`.zshenv`, `.zprofile`,
 `.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
@@ -78,16 +78,15 @@ everything else under "Tool docs and help".
   `packageManager` (with its `+sha` checksum). Global `node` is only a fallback. There is no global
   `yarn` or `pnpm`: in a directory that doesn't pin one, activate would put the global version on
   PATH ahead of the shims, and a program started there (Claude Code) would keep running it after
-  `cd` into a repo that pins another. Without one, the shims read `packageManager` each time, as
-  Corepack did. Outside such a repo, `mise x yarn@latest -- yarn …`. This replaces both fnm and
-  Corepack.
+  `cd` into a repo that pins another. Without one, the shims read `packageManager` each time.
+  Outside such a repo, `mise x yarn@latest -- yarn …`.
 - **Python**: `uv` is the tool; `python.uv_venv_auto = "source"` activates a uv project's `.venv`
   when entering it (needs `uv.lock`; needs `mise activate`, not shims).
-- **No lockfile, on purpose.** `lockfile = true` was tried and dropped: with the global config
-  linked from this repo, an explicit `mise install` run inside a repo that pins a globally declared
-  tool through `package.json` rewrote the global lock entry for that tool every time, turning a
-  committed file into churn. mise's default (no lockfile) avoids the whole class: `mise up` updates
-  in place and nothing needs committing.
+- **No lockfile, on purpose.** With the global config linked from this repo, a lockfile would make
+  an explicit `mise install` inside a repo that pins a globally declared tool through `package.json`
+  rewrite the global lock entry for that tool every time, turning a committed file into churn.
+  mise's default (no lockfile) avoids the whole class: `mise up` updates in place and nothing needs
+  committing.
 - **Backends**: `ubi:` is deprecated in mise; use `github:owner/repo`.
 - **mise inside Claude Code's sandboxed Bash tool.** Any mise command that needs the network
   (installs, version resolution, `mise up`) fails there with TLS certificate errors from the
