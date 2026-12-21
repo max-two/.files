@@ -43,6 +43,12 @@ the repo. Tools are declared as `latest`; there is no lockfile, so each machine 
 Unattended runs take `--yes`. A fresh clone or a moved config needs `mise trust` before anything
 else will read it.
 
+### Starting a project
+
+`/new-project <idea>` in any Claude chat, or `new-project <website|iphone> <name> [idea]` in a
+terminal: a private repo from the matching template, its clone in `~/code`, the project in Orca, and
+a Claude chat open in it.
+
 ### Adding things
 
 - **Config file**: put it at its home-relative path under `.config/`, `git add` it, `mise dot apply`.

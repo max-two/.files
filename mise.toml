@@ -20,6 +20,9 @@
 "~/.zshrc" = ".zshrc"
 "~/.zsh_path.zsh" = ".zsh_path.zsh"
 "~/.p10k.zsh" = ".p10k.zsh"
+# One personal Claude Code skill. The rest of ~/.claude is machine-local: never target
+# ~/.claude or ~/.claude/skills as a whole.
+"~/.claude/skills/new-project" = ".claude/skills/new-project"
 
 # zsh plugins, sourced explicitly from .zshrc. Refresh with `mise bootstrap repos update`.
 [bootstrap.repos]
