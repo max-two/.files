@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 2,
+  "id": "new-project",
+  "name": "New project",
+  "version": "1.0.0",
+  "description": "Starts a project from a template repo: a private GitHub repo, its clone in ~/code, and a Claude chat to plan it in.",
+  "engines": {
+    "orca": ">=1.4.316"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "commands": [{ "id": "open", "title": "New project" }],
+    "panels": [
+      {
+        "id": "new-project",
+        "title": "New project",
+        "icon": "rocket",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  }
+}
