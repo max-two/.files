@@ -24,14 +24,12 @@ Two mise config files with different jobs:
 mise links the dotfiles. `[dotfiles]` in `mise.toml` has two `symlink-each` entries
 (`~/.config` and `~/scripts`: real directories at the target, one link per **git-tracked** file,
 untracked files ignored) plus one `symlink` entry per home-level file (`.zshenv`, `.zprofile`,
-`.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`) and one for the personal Claude Code skill
-`~/.claude/skills/new-project`.
+`.zshrc`, `.zsh_path.zsh`, `.p10k.zsh`).
 
 Machine-local and never tracked: `~/.localenv` (sourced by `.zshenv` for every zsh, e.g.
 `NODE_AUTH_TOKEN`), `~/.localrc` (sourced by `.zshrc` in interactive shells, after the plugins
-and `mise activate`), `~/.npmrc`, and everything under `~/.claude/` except that one skill (never
-target `~/.claude` or `~/.claude/skills` as a whole). The repo's own `.claude/` directory is Claude
-Code's project state and is gitignored, again except that skill.
+and `mise activate`), `~/.npmrc`, and everything under `~/.claude/`. The repo's own `.claude/`
+directory is Claude Code's project state and is gitignored.
 
 ## Tools
 
@@ -52,9 +50,12 @@ everything else under "Tool docs and help".
   `show`. Opt out per command with `--no-ext-diff`.
 - **git** — `.config/git/config`, git's XDG location; global excludes in `.config/git/ignore`
   (`*.local`, `*.local.*`).
+- **Orca plugin** (`orca/new-project/`, not linked into `~`; install command in the README): the
+  Cmd-K "New project" panel. The worker runs `create.sh`, which holds all the project logic. After a
+  change, run `orca plugin check` and `orca plugin test` on the folder; the tests use stand-ins for
+  `gh` and `orca`.
 - **Scripts** (`scripts/`): `claude/statusline.sh` (Claude Code status line; wired by the
-  machine-local `~/.claude/settings.json`), `orca/new-project` (new project from a template repo,
-  opened in Orca; the `/new-project` skill calls it), `yazi/*` (copy a file's relative path or GitHub link,
+  machine-local `~/.claude/settings.json`), `yazi/*` (copy a file's relative path or GitHub link,
   open it on GitHub; the clipboard goes through pbcopy on macOS and an OSC 52 escape elsewhere).
 
 ## Things to know

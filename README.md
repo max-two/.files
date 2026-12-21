@@ -45,9 +45,19 @@ else will read it.
 
 ### Starting a project
 
-`/new-project <idea>` in any Claude chat, or `new-project <website|iphone> <name> [idea]` in a
-terminal: a private repo from the matching template, its clone in `~/code`, the project in Orca, and
-a Claude chat open in it.
+In Orca: Cmd-K, "New project", Enter. A panel asks for website or iPhone app, a name and the idea,
+then creates a private repo from the matching template, clones it to `~/code`, adds it to Orca and
+opens a Claude chat to plan it in. It is the Orca plugin in `orca/new-project/`.
+
+Install it from this repo's directory, once per machine and again after changing it (Orca runs its
+own copy):
+
+```sh
+orca plugin install ./orca/new-project
+```
+
+The first run installs nothing: it lists the access the plugin gets and prints the same command with
+`--approve <fingerprint>` to run. It needs `gh auth login`.
 
 ### Adding things
 

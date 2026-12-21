@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Start a new project from one of the owner's template repos: a private GitHub repo, its
-# clone in ~/code, a project in Orca, and a Claude chat open in it, ready to plan.
+# create.sh <website|iphone> <name> [idea]: start a new project from one of the owner's
+# template repos: a private GitHub repo, its clone in ~/code, a project in Orca, and a
+# Claude chat open in it, ready to plan. src/worker.ts runs it; the panel shows stdout when
+# it succeeds and stderr when it fails.
 # Nothing is created until every check passes, and nothing is ever deleted: a step that
 # fails prints what exists and the commands that finish the job.
 
-usage="usage: new-project <website|iphone> <name> [idea]"
 owner="max-two"
 
 die() {
-  printf 'new-project: %s\n' "$1" >&2
-  exit "${2:-1}"
+  printf '%s\n' "$1" >&2
+  exit 1
 }
 
 # quote <words...>: print a command so it can be pasted back, single-quoting where needed.
@@ -35,23 +36,20 @@ chain() {
 # to run is in $todo.
 stop() {
   {
-    printf '\nnew-project: %s\n' "$1"
+    printf '\n%s\n' "$1"
     printf 'What exists: %s\n' "$2"
-    printf 'Nothing was deleted. To continue, run:\n\n%s\n' "$todo"
+    printf 'Nothing was deleted. To continue, run this in a terminal:\n\n%s\n' "$todo"
   } >&2
   exit 1
 }
 
 case "${1:-}" in
-  -h | --help) echo "$usage"; exit 0 ;;
   website) template="sveltekit-app-template" section="Start a new project" ;;
   iphone) template="ios-app-template" section="Start a new app" ;;
-  *) die "$usage" 2 ;;
+  *) die "Choose a website or an iPhone app" ;;
 esac
 name="${2:-}"
-[ -n "$name" ] || die "$usage" 2
-shift 2
-idea="$*"
+idea="${3:-}"
 
 repo="$owner/$name"
 dir="$HOME/code/$name"
@@ -79,7 +77,7 @@ elif [[ "$found" != *"HTTP 404"* ]]; then
 fi
 # `orca status` succeeds even when the app is closed, so read what it says.
 "$orca" status --json | jq -e '.result.runtime.reachable' >/dev/null ||
-  die "Orca isn't answering; open the app (or run: $orca open) and try again"
+  die "Orca isn't answering; try again, or restart it"
 
 # --- The steps, and how to finish by hand from each one ---
 
@@ -100,8 +98,7 @@ cd "$HOME/code"
 # GitHub fills a template repo in the background. For a template, gh clones the template's
 # default branch by name and retries while that branch doesn't exist yet, so success means
 # main arrived. It gives up after a few tries, with the repo already created.
-echo "Creating $repo from $template"
-if ! gh repo create "$repo" --template "$owner/$template" --private --clone; then
+if ! gh repo create "$repo" --template "$owner/$template" --private --clone >/dev/null; then
   if ! gh api "repos/$repo" >/dev/null 2>&1; then
     die "GitHub didn't confirm that $repo was created (see the error above). Check https://github.com/$repo before trying again"
   fi
@@ -118,14 +115,12 @@ if ! git -C "$dir" cat-file -e refs/heads/main:AGENTS.md 2>/dev/null || [ ! -f "
     "https://github.com/$repo and $dir"
 fi
 
-echo "Adding it to Orca"
 if ! out="$("${add[@]}")"; then
   printf '%s\n' "$out" >&2
   todo="$(chain "$(quote "${add[@]}")" "$(quote "${launch[@]}")")"
   stop "Orca didn't add the project" "https://github.com/$repo and $dir, with the template's files"
 fi
 
-echo "Opening a Claude chat"
 exists="https://github.com/$repo and $dir, added to Orca"
 if ! out="$("${launch[@]}")"; then
   printf '%s\n' "$out" >&2

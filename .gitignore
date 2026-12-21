@@ -1,9 +1,5 @@
-# Claude Code's per-project state for this repo (settings.local.json, scratch writes),
-# except the personal skill that mise.toml links into ~/.claude/skills
-.claude/*
-!.claude/skills/
-.claude/skills/*
-!.claude/skills/new-project/
+# Claude Code's per-project state for this repo (settings.local.json, scratch writes)
+.claude/
 
 # Machine-local scratch (also excluded globally via .config/git/ignore)
 *.local
