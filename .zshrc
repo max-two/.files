@@ -25,6 +25,7 @@ if [[ -o interactive ]]; then
   alias zshrc='hx $HOME/.zshrc'
   alias h='hx'
   alias g='git'
+  alias p='pnpm'
   alias ls='eza --color --icons --all --group-directories-first'
   alias ll='eza --long --header --time-style=relative --no-filesize --tree --level=2 --color --icons --all --group-directories-first'
   alias cat='bat'
