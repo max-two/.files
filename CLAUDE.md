@@ -50,10 +50,6 @@ everything else under "Tool docs and help".
   `show`. Opt out per command with `--no-ext-diff`.
 - **git** — `.config/git/config`, git's XDG location; global excludes in `.config/git/ignore`
   (`*.local`, `*.local.*`).
-- **Orca plugin** (`orca/new-project/`, not linked into `~`; install command in the README): the
-  Cmd-K "New project" panel. The worker runs `create.sh`, which holds all the project logic. After a
-  change, run `orca plugin check` and `orca plugin test` on the folder; the tests use stand-ins for
-  `gh` and `orca`.
 - **Scripts** (`scripts/`): `claude/statusline.sh` (Claude Code status line; wired by the
   machine-local `~/.claude/settings.json`), `yazi/*` (copy a file's relative path or GitHub link,
   open it on GitHub; the clipboard goes through pbcopy on macOS and an OSC 52 escape elsewhere).

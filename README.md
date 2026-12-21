@@ -43,22 +43,6 @@ the repo. Tools are declared as `latest`; there is no lockfile, so each machine 
 Unattended runs take `--yes`. A fresh clone or a moved config needs `mise trust` before anything
 else will read it.
 
-### Starting a project
-
-In Orca: Cmd-K, "New project", Enter. A panel asks for website or iPhone app, a name and the idea,
-then creates a private repo from the matching template, clones it to `~/code`, adds it to Orca and
-opens a Claude chat to plan it in. It is the Orca plugin in `orca/new-project/`.
-
-Install it from this repo's directory, once per machine and again after changing it (Orca runs its
-own copy):
-
-```sh
-orca plugin install ./orca/new-project
-```
-
-The first run installs nothing: it lists the access the plugin gets and prints the same command with
-`--approve <fingerprint>` to run. It needs `gh auth login`.
-
 ### Adding things
 
 - **Config file**: put it at its home-relative path under `.config/`, `git add` it, `mise dot apply`.
